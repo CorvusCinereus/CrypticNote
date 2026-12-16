@@ -1,6 +1,369 @@
 <script setup>
+import { computed, ref } from 'vue';
+
+const passwd = ref('')
+const confirm_passwd = ref('')
+
+const safe_question1 = ref('')
+const safe_answer1 = ref('')
+
+const safe_question2 = ref('')
+const safe_answer2 = ref('')
+
+const safe_question3 = ref('')
+const safe_answer3 = ref('')
+
+const mismatch = computed(
+  () => confirm_passwd.value.length > 0 && passwd.value !== confirm_passwd.value
+)
+
+async function create() {
+
+}
 </script>
 
 <template>
+  <form class="letter" novalidate @submit.prevent="create">
+    <span class="letter__seal" aria-hidden="true">密</span>
 
+    <header class="letter__head">
+      <h1 class="letter__title">创建你的加密笔记本</h1>
+      <p class="letter__lead">设置主密码与恢复方式，之后无法跳过此步骤</p>
+    </header>
+
+    <section class="letter__section">
+      <h2 class="letter__heading">主密码</h2>
+
+      <div class="field">
+        <label class="field__label" for="passwd">主密码</label>
+        <input
+          id="passwd"
+          class="field__input"
+          type="password"
+          autocomplete="new-password"
+          placeholder="至少 12 位"
+          v-model="passwd"
+        >
+      </div>
+
+      <div class="field">
+        <label class="field__label" for="confirm-passwd">确认主密码</label>
+        <input
+          id="confirm-passwd"
+          class="field__input"
+          :class="{ 'field__input--error': mismatch }"
+          type="password"
+          autocomplete="new-password"
+          placeholder="再次输入主密码"
+          v-model="confirm_passwd"
+        >
+        <span v-if="mismatch" class="field__hint">两次输入的主密码不一致</span>
+      </div>
+    </section>
+
+    <section class="letter__section">
+      <h2 class="letter__heading">
+        安全问题
+        <span class="letter__note">用于找回密码</span>
+      </h2>
+
+      <fieldset class="qa">
+        <legend class="qa__legend">问题一</legend>
+        <div class="qa__fields">
+          <div class="field">
+            <label class="field__label" for="question-1">问题</label>
+            <input id="question-1" class="field__input" type="text" placeholder="问题" v-model="safe_question1">
+          </div>
+          <div class="field">
+            <label class="field__label" for="answer-1">答案</label>
+            <input id="answer-1" class="field__input" type="text" autocomplete="off" placeholder="答案" v-model="safe_answer1">
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset class="qa">
+        <legend class="qa__legend">问题二</legend>
+        <div class="qa__fields">
+          <div class="field">
+            <label class="field__label" for="question-2">问题</label>
+            <input id="question-2" class="field__input" type="text" placeholder="问题" v-model="safe_question2">
+          </div>
+          <div class="field">
+            <label class="field__label" for="answer-2">答案</label>
+            <input id="answer-2" class="field__input" type="text" autocomplete="off" placeholder="答案" v-model="safe_answer2">
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset class="qa">
+        <legend class="qa__legend">问题三</legend>
+        <div class="qa__fields">
+          <div class="field">
+            <label class="field__label" for="question-3">问题</label>
+            <input id="question-3" class="field__input" type="text" placeholder="问题" v-model="safe_question3">
+          </div>
+          <div class="field">
+            <label class="field__label" for="answer-3">答案</label>
+            <input id="answer-3" class="field__input" type="text" autocomplete="off" placeholder="答案" v-model="safe_answer3">
+          </div>
+        </div>
+      </fieldset>
+    </section>
+
+    <div class="letter__actions">
+      <button class="seal-button" type="submit">创建笔记本</button>
+    </div>
+  </form>
 </template>
+
+<style scoped>
+.letter {
+  position: relative;
+  width: min(640px, 100%);
+  min-width: 0;
+  padding: 8px 4px 24px;
+  color: var(--ink);
+  animation: letter-in 0.5s ease both;
+}
+
+@keyframes letter-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 朱砂闲章 */
+.letter__seal {
+  position: absolute;
+  top: -14px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  font-family: "KaiTi", "STKaiti", "Songti SC", serif;
+  font-size: 24px;
+  line-height: 1;
+  color: var(--seal);
+  border: 2px solid var(--seal);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 2px rgba(168, 52, 42, 0.25);
+  opacity: 0.8;
+  transform: rotate(-6deg);
+  pointer-events: none;
+  user-select: none;
+}
+
+.letter__head {
+  margin-bottom: 26px;
+}
+
+.letter__title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  line-height: 1.5;
+}
+
+/* 一笔墨痕 */
+.letter__head::after {
+  content: "";
+  display: block;
+  width: 148px;
+  height: 3px;
+  margin-top: 14px;
+  border-radius: 2px;
+  background: linear-gradient(
+    90deg,
+    rgba(42, 41, 36, 0.85),
+    rgba(42, 41, 36, 0.18) 82%,
+    transparent
+  );
+}
+
+.letter__lead {
+  margin: 6px 0 0;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+}
+
+.letter__section {
+  margin-bottom: 22px;
+}
+
+.letter__heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 26px 0 6px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--ink);
+}
+
+.letter__heading::before {
+  content: "";
+  width: 6px;
+  height: 18px;
+  border-radius: 3px;
+  background: var(--seal);
+  opacity: 0.85;
+}
+
+.letter__note {
+  font-size: 12.5px;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  color: var(--ink-faint);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0 2px;
+}
+
+.field__label {
+  font-size: 12.5px;
+  letter-spacing: 0.18em;
+  color: var(--ink-soft);
+}
+
+.field__input {
+  width: 100%;
+  padding: 7px 12px;
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--ink);
+  background: rgba(255, 253, 246, 0.55);
+  border: 1px solid var(--rule-strong);
+  border-radius: 10px;
+  outline: none;
+  transition:
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.field__input::placeholder {
+  color: var(--ink-faint);
+}
+
+.field__input:hover {
+  border-color: rgba(42, 41, 36, 0.42);
+}
+
+.field__input:focus {
+  background: rgba(255, 253, 246, 0.85);
+  border-color: var(--seal);
+  box-shadow: 0 0 0 3px rgba(168, 52, 42, 0.12);
+}
+
+.field__input--error,
+.field__input--error:focus {
+  border-color: var(--seal-deep);
+  box-shadow: 0 0 0 3px rgba(168, 52, 42, 0.16);
+}
+
+.field__input:-webkit-autofill {
+  -webkit-text-fill-color: var(--ink);
+  -webkit-box-shadow: 0 0 0 1000px var(--paper) inset;
+}
+
+.field__hint {
+  font-size: 12.5px;
+  letter-spacing: 0.06em;
+  color: var(--seal);
+}
+
+.qa {
+  min-width: 0;
+  margin: 6px 0 14px;
+  padding: 0;
+  border: 0;
+}
+
+.qa__legend {
+  padding: 0;
+  font-size: 13px;
+  letter-spacing: 0.22em;
+  color: var(--seal);
+}
+
+.qa__fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 28px;
+}
+
+.letter__actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+/* 印章式按钮 */
+.seal-button {
+  padding: 10px 30px;
+  font-family: inherit;
+  font-size: 16px;
+  letter-spacing: 0.24em;
+  text-indent: 0.24em;
+  color: #fbf6ea;
+  background: linear-gradient(160deg, #b53a2f, var(--seal-deep));
+  border: 1px solid #7d241d;
+  border-radius: 12px;
+  box-shadow:
+    inset 0 0 0 3px rgba(251, 246, 234, 0.32),
+    0 2px 6px rgba(90, 30, 24, 0.22);
+  cursor: pointer;
+  transition:
+    transform 0.12s ease,
+    filter 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.seal-button:hover {
+  filter: brightness(1.06);
+  box-shadow:
+    inset 0 0 0 3px rgba(251, 246, 234, 0.4),
+    0 3px 10px rgba(90, 30, 24, 0.28);
+}
+
+.seal-button:active {
+  transform: translateY(1px);
+  filter: brightness(0.96);
+}
+
+.seal-button:focus-visible {
+  outline: 2px solid var(--seal);
+  outline-offset: 3px;
+}
+
+@media (max-width: 640px) {
+  .letter__seal {
+    display: none;
+  }
+
+  .letter__title {
+    font-size: 24px;
+  }
+}
+
+@media (max-width: 560px) {
+  .qa__fields {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

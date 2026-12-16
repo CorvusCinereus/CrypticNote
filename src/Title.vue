@@ -1,25 +1,7 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from "vue";
-import { isTauri } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useWindowState } from "./useWindowState";
 
-const appWindow = isTauri() ? getCurrentWindow() : null;
-
-const maximized = ref(false);
-const focused = ref(true);
-
-let unlistenResized = null;
-let unlistenFocus = null;
-
-async function syncMaximized() {
-  if (!appWindow) return;
-
-  try {
-    maximized.value = await appWindow.isMaximized();
-  } catch {
-    // Ignore: the window may be closing.
-  }
-}
+const { appWindow, maximized, focused, syncMaximized } = useWindowState();
 
 async function minimize() {
   await appWindow?.minimize();
@@ -35,28 +17,6 @@ async function toggleMaximize() {
 async function close() {
   await appWindow?.close();
 }
-
-onMounted(async () => {
-  if (!appWindow) return;
-
-  await syncMaximized();
-
-  try {
-    focused.value = await appWindow.isFocused();
-  } catch {
-    // Ignore: keep the default focused state.
-  }
-
-  unlistenResized = await appWindow.onResized(syncMaximized);
-  unlistenFocus = await appWindow.onFocusChanged(({ payload }) => {
-    focused.value = payload;
-  });
-});
-
-onBeforeUnmount(() => {
-  unlistenResized?.();
-  unlistenFocus?.();
-});
 </script>
 
 <template>
@@ -135,12 +95,11 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .titlebar {
-  --tb-bg: #f3f4f6;
-  --tb-fg: #3f4652;
-  --tb-border: rgba(15, 23, 42, 0.1);
-  --tb-hover: rgba(15, 23, 42, 0.07);
-  --tb-active: rgba(15, 23, 42, 0.13);
-  --tb-accent: #6366f1;
+  --tb-fg: #57534a;
+  --tb-border: rgba(74, 64, 46, 0.22);
+  --tb-hover: rgba(42, 41, 36, 0.07);
+  --tb-active: rgba(42, 41, 36, 0.12);
+  --tb-accent: #a8342a;
 
   position: relative;
   z-index: 10;
@@ -149,9 +108,13 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   height: 38px;
-  padding-left: 12px;
+  padding-left: 14px;
   color: var(--tb-fg);
-  background: var(--tb-bg);
+  background: linear-gradient(
+    to bottom,
+    rgba(255, 253, 246, 0.72),
+    rgba(239, 230, 210, 0.55)
+  );
   border-bottom: 1px solid var(--tb-border);
   user-select: none;
   -webkit-user-select: none;
@@ -159,7 +122,7 @@ onBeforeUnmount(() => {
 }
 
 .titlebar--blurred {
-  --tb-fg: #9ca3af;
+  --tb-fg: #a49c8c;
 }
 
 .titlebar__brand {
@@ -179,30 +142,32 @@ onBeforeUnmount(() => {
 
 .titlebar__title {
   overflow: hidden;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.16em;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .titlebar__controls {
   display: flex;
-  align-items: stretch;
+  align-items: center;
+  gap: 2px;
   height: 100%;
+  padding-right: 6px;
 }
 
 .titlebar__button {
   display: grid;
   place-items: center;
-  width: 46px;
-  height: 100%;
+  width: 42px;
+  height: 28px;
   margin: 0;
   padding: 0;
   color: inherit;
   background: transparent;
   border: 0;
-  border-radius: 0;
+  border-radius: 8px;
   box-shadow: none;
   cursor: default;
   transition:
@@ -235,27 +200,12 @@ onBeforeUnmount(() => {
 }
 
 .titlebar__button--close:hover {
-  color: #fff;
-  background: #e81123;
+  color: #fbf6ea;
+  background: #a8342a;
 }
 
 .titlebar__button--close:active {
-  color: #fff;
-  background: #c50f1f;
-}
-
-@media (prefers-color-scheme: dark) {
-  .titlebar {
-    --tb-bg: #1f2329;
-    --tb-fg: #d1d5db;
-    --tb-border: rgba(255, 255, 255, 0.08);
-    --tb-hover: rgba(255, 255, 255, 0.08);
-    --tb-active: rgba(255, 255, 255, 0.14);
-    --tb-accent: #818cf8;
-  }
-
-  .titlebar--blurred {
-    --tb-fg: #6b7280;
-  }
+  color: #fbf6ea;
+  background: #8c2a22;
 }
 </style>

@@ -5,16 +5,19 @@ import Login from "./Login.vue";
 import Forget from "./Forget.vue";
 import Note from "./Note.vue";
 import New from "./New.vue";
+import { useWindowState } from "./useWindowState";
 
 // 0 -- Login
 // 1 -- Note
 // 2 -- Forget
 // 3 -- New
-const page = ref(0)
+const page = ref(3)
+
+const { maximized } = useWindowState()
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{ 'app-shell--maximized': maximized }">
     <Title />
     <main class="container">
       <Login v-if="page === 0"></Login>
@@ -27,14 +30,28 @@ const page = ref(0)
 
 <style>
 :root {
-  font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 400;
+  color-scheme: light;
 
-  color: #0f0f0f;
-  background-color: #f6f6f6;
-  --app-border: rgba(15, 23, 42, 0.12);
+  /* 水墨 · 信纸 */
+  --ink: #2a2924;
+  --ink-soft: #6d675b;
+  --ink-faint: #a49c8c;
+  --paper: #f7f2e4;
+  --paper-shade: #efe6d2;
+  --rule: rgba(112, 98, 74, 0.16);
+  --rule-strong: rgba(112, 98, 74, 0.34);
+  --margin-line: rgba(168, 52, 42, 0.38);
+  --seal: #a8342a;
+  --seal-deep: #8c2a22;
+  --app-border: rgba(74, 64, 46, 0.3);
+
+  font-family: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC",
+    "SimSun", "KaiTi", "STKaiti", serif;
+  font-size: 16px;
+  line-height: 1.75;
+  font-weight: 400;
+  color: var(--ink);
+  background-color: transparent;
 
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -51,6 +68,7 @@ html,
 body,
 #app {
   height: 100%;
+  background: transparent;
 }
 
 body {
@@ -59,33 +77,94 @@ body {
 }
 
 .app-shell {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
   overflow: hidden;
-  background: #f6f6f6;
+  isolation: isolate;
+  border-radius: 14px;
+  background-color: var(--paper);
+  /* 宣纸肌理：柔光、纤维与陈纸的暖色沉淀 */
+  background-image:
+    radial-gradient(120% 90% at 12% -10%, rgba(255, 253, 246, 0.95), transparent 58%),
+    radial-gradient(90% 70% at 92% 108%, rgba(196, 180, 148, 0.35), transparent 70%),
+    repeating-linear-gradient(0deg, rgba(120, 106, 82, 0.035) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgba(120, 106, 82, 0.03) 0 1px, transparent 1px 4px);
   border: 1px solid var(--app-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 0 80px rgba(122, 104, 68, 0.14);
+}
+
+.app-shell--maximized {
+  border-radius: 0;
+}
+
+/* 淡墨晕染 */
+.app-shell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(42% 30% at 96% 4%, rgba(42, 41, 36, 0.12), transparent 72%),
+    radial-gradient(38% 26% at 4% 98%, rgba(42, 41, 36, 0.1), transparent 74%),
+    radial-gradient(22% 18% at 88% 88%, rgba(168, 52, 42, 0.06), transparent 70%);
+  filter: blur(10px);
 }
 
 .container {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex: 1;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   min-height: 0;
-  padding: 10vh 16px 16px;
+  padding: 64px 56px 64px 96px;
   overflow: auto;
+  /* 信纸：横格线与左侧朱线 */
+  background-image:
+    repeating-linear-gradient(to bottom, transparent 0 31px, var(--rule) 31px 32px),
+    linear-gradient(
+      to right,
+      transparent 63px,
+      var(--margin-line) 63px 64.5px,
+      transparent 64.5px
+    );
+  background-attachment: local;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #f6f6f6;
-    background-color: #17191d;
-    --app-border: rgba(255, 255, 255, 0.1);
-  }
+.container::-webkit-scrollbar {
+  width: 10px;
+}
 
-  .app-shell {
-    background: #17191d;
+.container::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.container::-webkit-scrollbar-thumb {
+  background: rgba(112, 98, 74, 0.28);
+  background-clip: content-box;
+  border: 3px solid transparent;
+  border-radius: 999px;
+}
+
+.container::-webkit-scrollbar-thumb:hover {
+  background: rgba(112, 98, 74, 0.45);
+  background-clip: content-box;
+}
+
+::selection {
+  color: var(--ink);
+  background: rgba(168, 52, 42, 0.18);
+}
+
+@media (max-width: 560px) {
+  .container {
+    padding: 40px 20px 40px 72px;
   }
 }
 </style>
