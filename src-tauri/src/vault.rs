@@ -1,6 +1,7 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
@@ -10,7 +11,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use rand::RngCore;
 use rand::rngs::OsRng;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, State};
 use zeroize::{Zeroize, Zeroizing};
 
 const VAULT_FILE_NAME: &str = "vault.json";
@@ -27,6 +28,9 @@ const EXPECTED_SECURITY_QUESTIONS: usize = 3;
 const MAX_QUESTION_CHARS: usize = 200;
 const MAX_ANSWER_CHARS: usize = 200;
 const MAX_ANSWER_BYTES: usize = 1024;
+const MAX_NOTE_TITLE_CHARS: usize = 200;
+const MAX_NOTE_BODY_BYTES: usize = 1024 * 1024;
+const MAX_NOTES: usize = 10_000;
 
 // OWASP 推荐的 Argon2id 最低参数（19 MiB 内存，2 次迭代）。
 const DEFAULT_MEMORY_KIB: u32 = 19_456;
@@ -35,6 +39,8 @@ const DEFAULT_PARALLELISM: u32 = 1;
 
 const AAD_DATA_KEY: &[u8] = b"crypticnote:v1:data-key";
 const AAD_RECOVERY_KEY: &[u8] = b"crypticnote:v2:recovery-key";
+const AAD_NOTE_TITLE: &str = "crypticnote:v2:note-title";
+const AAD_NOTE_BODY: &str = "crypticnote:v2:note-body";
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -70,6 +76,32 @@ pub struct ResetVaultRequest {
     security_questions: Vec<SecurityQuestionInput>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveNoteRequest {
+    #[serde(default)]
+    id: Option<String>,
+    title: String,
+    body: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteIdRequest {
+    id: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteSummary {
+    id: String,
+    title: String,
+}
+
+/// 解锁后保存在内存中的数据密钥；笔记的标题与正文都用它加密。
+#[derive(Default)]
+pub struct VaultSession(Mutex<Option<Zeroizing<[u8; KEY_LEN]>>>);
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct VaultFile {
@@ -82,6 +114,16 @@ struct VaultFile {
     #[serde(default)]
     recovery_wrapper: Option<EncryptedBlob>,
     security_questions: Vec<SecurityQuestionRecord>,
+    #[serde(default)]
+    notes: Vec<EncryptedNote>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EncryptedNote {
+    id: String,
+    title: EncryptedBlob,
+    body: EncryptedBlob,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -128,15 +170,25 @@ pub fn vault_exists(app: AppHandle) -> Result<bool, String> {
 }
 
 #[tauri::command]
-pub fn create_vault(app: AppHandle, request: CreateVaultRequest) -> Result<(), String> {
+pub fn create_vault(
+    app: AppHandle,
+    state: State<'_, VaultSession>,
+    request: CreateVaultRequest,
+) -> Result<(), String> {
     let dir = app_data_dir(&app)?;
-    create_vault_in_dir(&dir, request)
+    let data_key = create_vault_in_dir(&dir, request)?;
+    set_session_key(&state, data_key)
 }
 
 #[tauri::command]
-pub fn unlock_vault(app: AppHandle, request: UnlockVaultRequest) -> Result<(), String> {
+pub fn unlock_vault(
+    app: AppHandle,
+    state: State<'_, VaultSession>,
+    request: UnlockVaultRequest,
+) -> Result<(), String> {
     let path = vault_path(&app)?;
-    unlock_vault_at(&path, request)
+    let data_key = unlock_vault_at(&path, request)?;
+    set_session_key(&state, data_key)
 }
 
 /// 返回明文的安全问题，供找回密码页在解锁前展示。
@@ -163,9 +215,78 @@ pub fn verify_security_answers(
 
 /// 校验答案后，用新的主密码与安全问题重新包裹数据密钥，不丢失已加密的笔记。
 #[tauri::command]
-pub fn reset_vault(app: AppHandle, request: ResetVaultRequest) -> Result<(), String> {
+pub fn reset_vault(
+    app: AppHandle,
+    state: State<'_, VaultSession>,
+    request: ResetVaultRequest,
+) -> Result<(), String> {
     let path = vault_path(&app)?;
-    reset_vault_at(&path, request)
+    let data_key = reset_vault_at(&path, request)?;
+    set_session_key(&state, data_key)
+}
+
+/// 列出全部笔记的标题（标题同样以数据密钥加密，仅在解锁后解密）。
+#[tauri::command]
+pub fn list_notes(
+    app: AppHandle,
+    state: State<'_, VaultSession>,
+) -> Result<Vec<NoteSummary>, String> {
+    let path = vault_path(&app)?;
+    with_data_key(&state, |data_key| list_notes_at(&path, data_key))
+}
+
+#[tauri::command]
+pub fn read_note(
+    app: AppHandle,
+    state: State<'_, VaultSession>,
+    request: NoteIdRequest,
+) -> Result<String, String> {
+    let path = vault_path(&app)?;
+    with_data_key(&state, |data_key| {
+        read_note_at(&path, data_key, &request.id)
+    })
+}
+
+#[tauri::command]
+pub fn save_note(
+    app: AppHandle,
+    state: State<'_, VaultSession>,
+    request: SaveNoteRequest,
+) -> Result<NoteSummary, String> {
+    let path = vault_path(&app)?;
+    with_data_key(&state, |data_key| {
+        save_note_at(&path, data_key, request)
+    })
+}
+
+#[tauri::command]
+pub fn delete_note(
+    app: AppHandle,
+    state: State<'_, VaultSession>,
+    request: NoteIdRequest,
+) -> Result<(), String> {
+    let path = vault_path(&app)?;
+    with_data_key(&state, |_data_key| {
+        delete_note_at(&path, &request.id)
+    })
+}
+
+fn set_session_key(state: &State<'_, VaultSession>, data_key: [u8; KEY_LEN]) -> Result<(), String> {
+    let mut guard = state.0.lock().map_err(|_| "笔记本状态不可用".to_string())?;
+    *guard = Some(Zeroizing::new(data_key));
+    Ok(())
+}
+
+/// 在持有会话密钥期间执行操作；锁也顺带串行化了 vault 文件的读改写。
+fn with_data_key<T>(
+    state: &State<'_, VaultSession>,
+    action: impl FnOnce(&[u8; KEY_LEN]) -> Result<T, String>,
+) -> Result<T, String> {
+    let guard = state.0.lock().map_err(|_| "笔记本状态不可用".to_string())?;
+    match guard.as_ref() {
+        Some(data_key) => action(data_key),
+        None => Err("笔记本已锁定，请重新解锁".to_string()),
+    }
 }
 
 fn vault_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -178,17 +299,22 @@ fn app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|e| format!("无法获取应用数据目录: {e}"))
 }
 
-fn create_vault_in_dir(dir: &Path, request: CreateVaultRequest) -> Result<(), String> {
+fn create_vault_in_dir(dir: &Path, request: CreateVaultRequest) -> Result<[u8; KEY_LEN], String> {
     let path = dir.join(VAULT_FILE_NAME);
     if path.exists() {
         return Err("加密笔记本已存在，无法重复创建".to_string());
     }
 
-    let vault = build_vault(request)?;
-    let json = serde_json::to_vec_pretty(&vault).map_err(|e| format!("序列化加密数据失败: {e}"))?;
+    let (vault, data_key) = build_vault(request)?;
 
     fs::create_dir_all(dir).map_err(|e| format!("创建应用数据目录失败: {e}"))?;
-    write_atomic_private(&path, &json)
+    write_vault(&path, &vault)?;
+    Ok(data_key)
+}
+
+fn write_vault(path: &Path, vault: &VaultFile) -> Result<(), String> {
+    let json = serde_json::to_vec_pretty(vault).map_err(|e| format!("序列化加密数据失败: {e}"))?;
+    write_atomic_private(path, &json)
 }
 
 fn read_vault(path: &Path) -> Result<VaultFile, String> {
@@ -202,7 +328,7 @@ fn read_vault(path: &Path) -> Result<VaultFile, String> {
     Ok(vault)
 }
 
-fn unlock_vault_at(path: &Path, request: UnlockVaultRequest) -> Result<(), String> {
+fn unlock_vault_at(path: &Path, request: UnlockVaultRequest) -> Result<[u8; KEY_LEN], String> {
     let master_password = Zeroizing::new(request.master_password);
     if master_password.trim().is_empty() {
         return Err("主密码不能为空".to_string());
@@ -221,23 +347,21 @@ fn unlock_vault_at(path: &Path, request: UnlockVaultRequest) -> Result<(), Strin
     kek.zeroize();
 
     match result {
-        Ok(mut data_key) => {
-            data_key.zeroize();
-            Ok(())
-        }
+        Ok(data_key) => data_key
+            .try_into()
+            .map_err(|_| "无效的数据密钥长度".to_string()),
         Err(_) => Err("主密码错误".to_string()),
     }
 }
 
-fn build_vault(request: CreateVaultRequest) -> Result<VaultFile, String> {
-    validate_request(&request)?;
-
+fn build_vault(request: CreateVaultRequest) -> Result<(VaultFile, [u8; KEY_LEN]), String> {
     // 随机数据密钥用于加密笔记本正文；主密码与安全问题答案各自包裹同一把数据密钥，
     // 因此重置主密码时无需解密笔记内容，也不会丢失数据。
     let mut data_key = Zeroizing::new([0u8; KEY_LEN]);
     OsRng.fill_bytes(&mut *data_key);
 
-    build_vault_record(request, &data_key)
+    let vault = build_vault_record(request, &data_key)?;
+    Ok((vault, *data_key))
 }
 
 fn build_vault_record(
@@ -283,6 +407,7 @@ fn build_vault_record(
         recovery_kdf: Some(recovery_kdf),
         recovery_wrapper: Some(recovery_wrapper),
         security_questions,
+        notes: Vec::new(),
     })
 }
 
@@ -398,7 +523,7 @@ fn verify_answers_against(
     Ok(())
 }
 
-fn reset_vault_at(path: &Path, request: ResetVaultRequest) -> Result<(), String> {
+fn reset_vault_at(path: &Path, request: ResetVaultRequest) -> Result<[u8; KEY_LEN], String> {
     let ResetVaultRequest {
         answers,
         master_password,
@@ -434,13 +559,144 @@ fn reset_vault_at(path: &Path, request: ResetVaultRequest) -> Result<(), String>
         master_password,
         security_questions,
     };
-    let new_vault = match recovered_key.as_deref() {
-        Some(data_key) => build_vault_record(build_request, data_key)?,
+    let (mut new_vault, data_key) = match recovered_key.as_deref() {
+        Some(data_key) => (build_vault_record(build_request, data_key)?, *data_key),
         None => build_vault(build_request)?,
     };
-    let json = serde_json::to_vec_pretty(&new_vault)
-        .map_err(|e| format!("序列化加密数据失败: {e}"))?;
-    write_atomic_private(path, &json)
+    // 数据密钥没变，旧笔记仍然可以用新主密码解开的同一把密钥解密。
+    if recovered_key.is_some() {
+        new_vault.notes = vault.notes;
+    }
+    write_vault(path, &new_vault)?;
+    Ok(data_key)
+}
+
+fn list_notes_at(path: &Path, data_key: &[u8; KEY_LEN]) -> Result<Vec<NoteSummary>, String> {
+    let vault = read_vault(path)?;
+    vault
+        .notes
+        .iter()
+        .map(|note| {
+            Ok(NoteSummary {
+                id: note.id.clone(),
+                title: decrypt_note_field(data_key, &note.title, AAD_NOTE_TITLE, &note.id)?,
+            })
+        })
+        .collect()
+}
+
+fn read_note_at(path: &Path, data_key: &[u8; KEY_LEN], id: &str) -> Result<String, String> {
+    let vault = read_vault(path)?;
+    let note = find_note(&vault, id)?;
+    decrypt_note_field(data_key, &note.body, AAD_NOTE_BODY, &note.id)
+}
+
+fn save_note_at(
+    path: &Path,
+    data_key: &[u8; KEY_LEN],
+    request: SaveNoteRequest,
+) -> Result<NoteSummary, String> {
+    let title = request.title.trim().to_string();
+    validate_note(&title, &request.body)?;
+
+    let mut vault = read_vault(path)?;
+    let id = match request
+        .id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    {
+        Some(id) => {
+            if find_note(&vault, id).is_err() {
+                return Err("笔记不存在".to_string());
+            }
+            id.to_string()
+        }
+        None => new_note_id(),
+    };
+
+    let title_blob = encrypt_note_field(data_key, title.as_bytes(), AAD_NOTE_TITLE, &id)?;
+    let body_blob = encrypt_note_field(data_key, request.body.as_bytes(), AAD_NOTE_BODY, &id)?;
+
+    match vault.notes.iter_mut().find(|note| note.id == id) {
+        Some(note) => {
+            note.title = title_blob;
+            note.body = body_blob;
+        }
+        None => {
+            if vault.notes.len() >= MAX_NOTES {
+                return Err("笔记数量已达上限".to_string());
+            }
+            vault.notes.push(EncryptedNote {
+                id: id.clone(),
+                title: title_blob,
+                body: body_blob,
+            });
+        }
+    }
+
+    write_vault(path, &vault)?;
+    Ok(NoteSummary { id, title })
+}
+
+fn delete_note_at(path: &Path, id: &str) -> Result<(), String> {
+    let mut vault = read_vault(path)?;
+    let before = vault.notes.len();
+    vault.notes.retain(|note| note.id != id);
+    if vault.notes.len() == before {
+        return Err("笔记不存在".to_string());
+    }
+    write_vault(path, &vault)
+}
+
+fn find_note<'a>(vault: &'a VaultFile, id: &str) -> Result<&'a EncryptedNote, String> {
+    vault
+        .notes
+        .iter()
+        .find(|note| note.id == id)
+        .ok_or_else(|| "笔记不存在".to_string())
+}
+
+fn validate_note(title: &str, body: &str) -> Result<(), String> {
+    if title.is_empty() {
+        return Err("笔记标题不能为空".to_string());
+    }
+    if title.chars().count() > MAX_NOTE_TITLE_CHARS {
+        return Err(format!("笔记标题不能超过 {MAX_NOTE_TITLE_CHARS} 个字符"));
+    }
+    if body.len() > MAX_NOTE_BODY_BYTES {
+        return Err("笔记内容过长".to_string());
+    }
+    Ok(())
+}
+
+fn new_note_id() -> String {
+    let mut bytes = [0u8; 16];
+    OsRng.fill_bytes(&mut bytes);
+    BASE64.encode(bytes).replace(['/', '+'], "_")
+}
+
+fn note_aad(label: &str, id: &str) -> Vec<u8> {
+    format!("{label}:{id}").into_bytes()
+}
+
+fn encrypt_note_field(
+    key: &[u8; KEY_LEN],
+    plaintext: &[u8],
+    label: &str,
+    id: &str,
+) -> Result<EncryptedBlob, String> {
+    encrypt_blob(key, plaintext, &note_aad(label, id))
+}
+
+fn decrypt_note_field(
+    key: &[u8; KEY_LEN],
+    blob: &EncryptedBlob,
+    label: &str,
+    id: &str,
+) -> Result<String, String> {
+    let bytes = decrypt_blob(key, blob, &note_aad(label, id))?;
+    String::from_utf8(bytes).map_err(|_| "笔记内容编码无效".to_string())
 }
 
 /// 三个答案各自规范化后用换行拼接；规范化后的答案不含换行，拼接无歧义。
@@ -682,7 +938,7 @@ mod tests {
 
     #[test]
     fn encrypts_and_hashes_vault_contents() {
-        let vault = build_vault(sample_request()).unwrap();
+        let (vault, _) = build_vault(sample_request()).unwrap();
 
         assert_eq!(vault.version, VAULT_VERSION);
         assert_eq!(vault.security_questions.len(), 3);
@@ -1075,6 +1331,81 @@ mod tests {
         assert_eq!(rebuilt.version, VAULT_VERSION);
         assert!(rebuilt.recovery_wrapper.is_some());
         assert_eq!(rebuilt.security_questions[0].prompt, "新的问题一？");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn notes_are_encrypted_and_survive_password_reset() {
+        let dir = std::env::temp_dir().join(format!(
+            "crypticnote-test-notes-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let data_key = create_vault_in_dir(&dir, sample_request()).unwrap();
+        let path = dir.join(VAULT_FILE_NAME);
+
+        let created = save_note_at(
+            &path,
+            &data_key,
+            SaveNoteRequest {
+                id: None,
+                title: "日记".to_string(),
+                body: "今天下雨，宜读书。".to_string(),
+            },
+        )
+        .unwrap();
+
+        // 磁盘上的 vault.json 不应出现笔记明文。
+        let raw = fs::read_to_string(&path).unwrap();
+        assert!(!raw.contains("日记"));
+        assert!(!raw.contains("今天下雨"));
+        assert!(!raw.contains("今天下雨，宜读书。"));
+
+        assert_eq!(read_note_at(&path, &data_key, &created.id).unwrap(), "今天下雨，宜读书。");
+        let listed = list_notes_at(&path, &data_key).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].title, "日记");
+
+        // 更新已有笔记，不会产生新条目。
+        save_note_at(
+            &path,
+            &data_key,
+            SaveNoteRequest {
+                id: Some(created.id.clone()),
+                title: "日记（二）".to_string(),
+                body: "雨停了。".to_string(),
+            },
+        )
+        .unwrap();
+        assert_eq!(list_notes_at(&path, &data_key).unwrap().len(), 1);
+        assert_eq!(read_note_at(&path, &data_key, &created.id).unwrap(), "雨停了。");
+
+        // 错误密钥无法解密。
+        assert!(read_note_at(&path, &[7u8; KEY_LEN], &created.id).is_err());
+
+        // 重置主密码后数据密钥不变，笔记仍可解密。
+        reset_vault_at(
+            &path,
+            ResetVaultRequest {
+                answers: vec![
+                    "morning hill".to_string(),
+                    "山海经".to_string(),
+                    "杭州".to_string(),
+                ],
+                master_password: "new-master-password".to_string(),
+                security_questions: new_questions(),
+            },
+        )
+        .unwrap();
+        assert_eq!(read_note_at(&path, &data_key, &created.id).unwrap(), "雨停了。");
+
+        delete_note_at(&path, &created.id).unwrap();
+        assert!(list_notes_at(&path, &data_key).unwrap().is_empty());
+        assert!(delete_note_at(&path, &created.id).is_err());
 
         let _ = fs::remove_dir_all(&dir);
     }
