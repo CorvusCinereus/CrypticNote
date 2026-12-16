@@ -433,6 +433,8 @@ onMounted(refresh_notes)
   border: 1px solid var(--rule-strong);
   border-radius: 10px;
   outline: none;
+  -webkit-appearance: none;
+  appearance: none;
   transition:
     border-color 0.18s ease,
     background-color 0.18s ease,
@@ -443,8 +445,10 @@ onMounted(refresh_notes)
   color: var(--ink-faint);
 }
 
-.notes__search-input:hover {
-  border-color: rgba(42, 41, 36, 0.42);
+@media (hover: hover) and (pointer: fine) {
+  .notes__search-input:hover {
+    border-color: rgba(42, 41, 36, 0.42);
+  }
 }
 
 .notes__search-input:focus {
@@ -500,8 +504,10 @@ onMounted(refresh_notes)
     border-color 0.16s ease;
 }
 
-.notes__item:hover {
-  background: rgba(255, 253, 246, 0.5);
+@media (hover: hover) and (pointer: fine) {
+  .notes__item:hover {
+    background: rgba(255, 253, 246, 0.5);
+  }
 }
 
 .notes__item--active {
@@ -553,14 +559,19 @@ onMounted(refresh_notes)
     opacity 0.16s ease;
 }
 
-.notes__item:hover .notes__item-delete,
-.notes__item--active .notes__item-delete {
-  opacity: 1;
+@media (hover: hover) and (pointer: fine) {
+  .notes__item:hover .notes__item-delete {
+    opacity: 1;
+  }
+
+  .notes__item-delete:hover {
+    color: var(--seal);
+    background: rgba(168, 52, 42, 0.1);
+  }
 }
 
-.notes__item-delete:hover {
-  color: var(--seal);
-  background: rgba(168, 52, 42, 0.1);
+.notes__item--active .notes__item-delete {
+  opacity: 1;
 }
 
 .notes__item-delete svg {
@@ -657,7 +668,7 @@ onMounted(refresh_notes)
   width: 100%;
   resize: none;
   font-family: "SFMono-Regular", "Cascadia Code", "Consolas", "Noto Sans Mono CJK SC",
-    monospace;
+    "Noto Sans Mono", "Droid Sans Mono", monospace;
   font-size: 14.5px;
   line-height: 1.8;
   color: var(--ink);
@@ -680,6 +691,7 @@ onMounted(refresh_notes)
 
 .notes__preview {
   line-height: 1.8;
+  word-break: break-word;
   overflow-wrap: anywhere;
 }
 
@@ -749,7 +761,7 @@ onMounted(refresh_notes)
 .notes__preview :deep(code) {
   padding: 1px 6px;
   font-family: "SFMono-Regular", "Cascadia Code", "Consolas", "Noto Sans Mono CJK SC",
-    monospace;
+    "Noto Sans Mono", "Droid Sans Mono", monospace;
   font-size: 0.88em;
   background: var(--paper-shade);
   border: 1px solid var(--rule);
@@ -819,11 +831,13 @@ onMounted(refresh_notes)
     box-shadow 0.18s ease;
 }
 
-.seal-button:hover {
-  filter: brightness(1.06);
-  box-shadow:
-    inset 0 0 0 3px rgba(251, 246, 234, 0.4),
-    0 3px 10px rgba(90, 30, 24, 0.28);
+@media (hover: hover) and (pointer: fine) {
+  .seal-button:hover {
+    filter: brightness(1.06);
+    box-shadow:
+      inset 0 0 0 3px rgba(251, 246, 234, 0.4),
+      0 3px 10px rgba(90, 30, 24, 0.28);
+  }
 }
 
 .seal-button:active {
@@ -889,6 +903,38 @@ onMounted(refresh_notes)
 
   .notes__title {
     font-size: 21px;
+  }
+}
+
+@media (max-width: 560px) {
+  .notes__input {
+    min-height: 200px;
+  }
+
+  .notes__preview {
+    min-height: 140px;
+  }
+}
+
+/* Android / 触屏设备：增大触控目标与输入字号，避免输入时页面缩放 */
+@media (pointer: coarse) {
+  .notes__search-input,
+  .notes__input {
+    font-size: 16px;
+  }
+
+  .notes__item-title {
+    padding: 10px 8px;
+  }
+
+  .notes__item-delete {
+    width: 38px;
+    height: 38px;
+    opacity: 0.8;
+  }
+
+  .seal-button {
+    min-height: 48px;
   }
 }
 </style>

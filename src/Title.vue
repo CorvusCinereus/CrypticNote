@@ -180,8 +180,10 @@ async function close() {
     color 120ms ease;
 }
 
-.titlebar__button:hover {
-  background: var(--tb-hover);
+@media (hover: hover) and (pointer: fine) {
+  .titlebar__button:hover {
+    background: var(--tb-hover);
+  }
 }
 
 .titlebar__button:active {
@@ -204,13 +206,36 @@ async function close() {
   pointer-events: none;
 }
 
-.titlebar__button--close:hover {
-  color: #fbf6ea;
-  background: #a8342a;
+@media (hover: hover) and (pointer: fine) {
+  .titlebar__button--close:hover {
+    color: #fbf6ea;
+    background: #a8342a;
+  }
 }
 
 .titlebar__button--close:active {
   color: #fbf6ea;
   background: #8c2a22;
+}
+
+/* Android / 触屏设备：隐藏桌面窗口控制按钮，仅保留应用标题栏 */
+@media (pointer: coarse) {
+  .titlebar {
+    height: 46px;
+    padding-left: 16px;
+  }
+
+  .titlebar__controls {
+    display: none;
+  }
+
+  .titlebar__mark {
+    width: 18px;
+    height: 18px;
+  }
+
+  .titlebar__title {
+    font-size: 14px;
+  }
 }
 </style>

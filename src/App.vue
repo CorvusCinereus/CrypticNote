@@ -93,8 +93,8 @@ onMounted(async () => {
   --seal-deep: #8c2a22;
   --app-border: rgba(74, 64, 46, 0.3);
 
-  font-family: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC",
-    "SimSun", "KaiTi", "STKaiti", serif;
+  font-family: "Songti SC", "STSong", "Noto Serif SC", "Noto Serif CJK SC",
+    "Source Han Serif SC", "SimSun", "KaiTi", "STKaiti", serif;
   font-size: 16px;
   line-height: 1.75;
   font-weight: 400;
@@ -106,31 +106,46 @@ onMounted(async () => {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 * {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+a,
+input,
+textarea {
+  touch-action: manipulation;
 }
 
 html,
 body,
 #app {
   height: 100%;
+  height: 100dvh;
   background: transparent;
 }
 
 body {
   margin: 0;
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 .app-shell {
   position: relative;
   display: flex;
   flex-direction: column;
+  width: 100%;
   height: 100%;
   overflow: hidden;
   isolation: isolate;
+  /* 兼容 Android 边到边显示：为状态栏、刘海与导航栏预留安全区 */
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   border-radius: 14px;
   background-color: var(--paper);
   /* 宣纸肌理：柔光、纤维与陈纸的暖色沉淀 */
@@ -153,7 +168,10 @@ body {
 .app-shell::before {
   content: "";
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 0;
   pointer-events: none;
   background:
@@ -173,6 +191,8 @@ body {
   min-height: 0;
   padding: 64px 56px 64px 96px;
   overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   /* 信纸：横格线与左侧朱线 */
   background-image:
     repeating-linear-gradient(to bottom, transparent 0 31px, var(--rule) 31px 32px),
@@ -212,14 +232,42 @@ body {
 
 @media (max-width: 560px) {
   .container {
-    padding: 40px 20px 40px 72px;
+    padding: 28px 16px 32px 48px;
+    background-image:
+      repeating-linear-gradient(to bottom, transparent 0 31px, var(--rule) 31px 32px),
+      linear-gradient(
+        to right,
+        transparent 35px,
+        var(--margin-line) 35px 36.5px,
+        transparent 36.5px
+      );
   }
 }
 
 @media (max-height: 560px) {
   .container {
-    padding-top: 36px;
-    padding-bottom: 36px;
+    padding-top: 24px;
+    padding-bottom: 24px;
+  }
+}
+
+/* Android / 触屏设备：全屏无圆角、使用系统字体回退与触控细节 */
+@media (pointer: coarse) {
+  :root {
+    font-synthesis: weight style;
+  }
+
+  .app-shell {
+    border: 0;
+    border-radius: 0;
+  }
+
+  .app-shell::before {
+    filter: none;
+  }
+
+  .container::-webkit-scrollbar {
+    width: 0;
   }
 }
 </style>

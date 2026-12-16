@@ -254,7 +254,8 @@ async function create() {
 <style scoped>
 .letter {
   position: relative;
-  width: min(640px, 100%);
+  width: 100%;
+  max-width: 640px;
   min-width: 0;
   padding: 8px 4px 24px;
   color: var(--ink);
@@ -292,7 +293,9 @@ async function create() {
   opacity: 0.8;
   transform: rotate(-6deg);
   pointer-events: none;
+  -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .letter__head {
@@ -336,8 +339,9 @@ async function create() {
 
 .letter__heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 6px 10px;
   margin: 26px 0 6px;
   font-size: 17px;
   font-weight: 600;
@@ -385,6 +389,8 @@ async function create() {
   border: 1px solid var(--rule-strong);
   border-radius: 10px;
   outline: none;
+  -webkit-appearance: none;
+  appearance: none;
   transition:
     border-color 0.18s ease,
     background-color 0.18s ease,
@@ -395,8 +401,10 @@ async function create() {
   color: var(--ink-faint);
 }
 
-.field__input:hover {
-  border-color: rgba(42, 41, 36, 0.42);
+@media (hover: hover) and (pointer: fine) {
+  .field__input:hover {
+    border-color: rgba(42, 41, 36, 0.42);
+  }
 }
 
 .field__input:focus {
@@ -483,11 +491,13 @@ async function create() {
     box-shadow 0.18s ease;
 }
 
-.seal-button:hover {
-  filter: brightness(1.06);
-  box-shadow:
-    inset 0 0 0 3px rgba(251, 246, 234, 0.4),
-    0 3px 10px rgba(90, 30, 24, 0.28);
+@media (hover: hover) and (pointer: fine) {
+  .seal-button:hover {
+    filter: brightness(1.06);
+    box-shadow:
+      inset 0 0 0 3px rgba(251, 246, 234, 0.4),
+      0 3px 10px rgba(90, 30, 24, 0.28);
+  }
 }
 
 .seal-button:active {
@@ -518,6 +528,18 @@ async function create() {
 @media (max-width: 560px) {
   .qa__fields {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px), (pointer: coarse) {
+  .letter__actions .seal-button {
+    width: 100%;
+  }
+}
+
+@media (pointer: coarse) {
+  .seal-button {
+    min-height: 48px;
   }
 }
 </style>

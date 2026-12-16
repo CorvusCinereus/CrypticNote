@@ -133,7 +133,8 @@ async function check_and_reset() {
 <style scoped>
 .recover {
   position: relative;
-  width: min(520px, 100%);
+  width: 100%;
+  max-width: 520px;
   min-width: 0;
   margin: auto;
   padding: 8px 4px 24px;
@@ -172,7 +173,9 @@ async function check_and_reset() {
   opacity: 0.8;
   transform: rotate(-6deg);
   pointer-events: none;
+  -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .recover__back {
@@ -191,8 +194,10 @@ async function check_and_reset() {
   transition: color 0.18s ease;
 }
 
-.recover__back:hover {
-  color: var(--seal);
+@media (hover: hover) and (pointer: fine) {
+  .recover__back:hover {
+    color: var(--seal);
+  }
 }
 
 .recover__back:focus-visible {
@@ -241,8 +246,9 @@ async function check_and_reset() {
 
 .recover__heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 6px 10px;
   margin: 0 0 8px;
   font-size: 17px;
   font-weight: 600;
@@ -290,6 +296,7 @@ async function check_and_reset() {
   line-height: 1.6;
   letter-spacing: 0.02em;
   color: var(--ink);
+  word-break: break-word;
   overflow-wrap: anywhere;
 }
 
@@ -317,6 +324,8 @@ async function check_and_reset() {
   border: 1px solid var(--rule-strong);
   border-radius: 10px;
   outline: none;
+  -webkit-appearance: none;
+  appearance: none;
   transition:
     border-color 0.18s ease,
     background-color 0.18s ease,
@@ -327,8 +336,10 @@ async function check_and_reset() {
   color: var(--ink-faint);
 }
 
-.field__input:hover {
-  border-color: rgba(42, 41, 36, 0.42);
+@media (hover: hover) and (pointer: fine) {
+  .field__input:hover {
+    border-color: rgba(42, 41, 36, 0.42);
+  }
 }
 
 .field__input:focus {
@@ -376,11 +387,13 @@ async function check_and_reset() {
     box-shadow 0.18s ease;
 }
 
-.seal-button:hover {
-  filter: brightness(1.06);
-  box-shadow:
-    inset 0 0 0 3px rgba(251, 246, 234, 0.4),
-    0 3px 10px rgba(90, 30, 24, 0.28);
+@media (hover: hover) and (pointer: fine) {
+  .seal-button:hover {
+    filter: brightness(1.06);
+    box-shadow:
+      inset 0 0 0 3px rgba(251, 246, 234, 0.4),
+      0 3px 10px rgba(90, 30, 24, 0.28);
+  }
 }
 
 .seal-button:active {
@@ -405,6 +418,18 @@ async function check_and_reset() {
 
   .recover__title {
     font-size: 24px;
+  }
+}
+
+@media (pointer: coarse) {
+  .recover__back {
+    min-height: 44px;
+    margin-left: 0;
+    padding: 8px 10px;
+  }
+
+  .seal-button {
+    min-height: 48px;
   }
 }
 </style>

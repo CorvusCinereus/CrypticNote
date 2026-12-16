@@ -99,7 +99,8 @@ async function unlock() {
 <style scoped>
 .unlock {
   position: relative;
-  width: min(460px, 100%);
+  width: 100%;
+  max-width: 460px;
   min-width: 0;
   margin: auto;
   padding: 8px 4px 24px;
@@ -138,7 +139,9 @@ async function unlock() {
   opacity: 0.8;
   transform: rotate(-6deg);
   pointer-events: none;
+  -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .unlock__head {
@@ -209,6 +212,8 @@ async function unlock() {
   border: 1px solid var(--rule-strong);
   border-radius: 10px;
   outline: none;
+  -webkit-appearance: none;
+  appearance: none;
   transition:
     border-color 0.18s ease,
     background-color 0.18s ease,
@@ -219,8 +224,10 @@ async function unlock() {
   color: var(--ink-faint);
 }
 
-.field__input:hover {
-  border-color: rgba(42, 41, 36, 0.42);
+@media (hover: hover) and (pointer: fine) {
+  .field__input:hover {
+    border-color: rgba(42, 41, 36, 0.42);
+  }
 }
 
 .field__input:focus {
@@ -273,11 +280,13 @@ async function unlock() {
     box-shadow 0.18s ease;
 }
 
-.seal-button:hover {
-  filter: brightness(1.06);
-  box-shadow:
-    inset 0 0 0 3px rgba(251, 246, 234, 0.4),
-    0 3px 10px rgba(90, 30, 24, 0.28);
+@media (hover: hover) and (pointer: fine) {
+  .seal-button:hover {
+    filter: brightness(1.06);
+    box-shadow:
+      inset 0 0 0 3px rgba(251, 246, 234, 0.4),
+      0 3px 10px rgba(90, 30, 24, 0.28);
+  }
 }
 
 .seal-button:active {
@@ -310,10 +319,12 @@ async function unlock() {
   transition: color 0.18s ease;
 }
 
-.unlock__forget:hover {
-  color: var(--seal);
-  text-decoration: underline;
-  text-underline-offset: 4px;
+@media (hover: hover) and (pointer: fine) {
+  .unlock__forget:hover {
+    color: var(--seal);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
 }
 
 .unlock__forget:focus-visible {
@@ -328,6 +339,21 @@ async function unlock() {
 
   .unlock__title {
     font-size: 24px;
+  }
+}
+
+@media (pointer: coarse) {
+  .seal-button {
+    min-height: 48px;
+  }
+
+  .unlock__forget {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    margin-top: 10px;
+    padding: 8px 12px;
   }
 }
 </style>
