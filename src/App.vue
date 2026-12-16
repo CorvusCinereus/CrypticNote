@@ -1,5 +1,6 @@
 <script setup>
-import { ref } from "vue";
+import { onMounted, ref } from "vue";
+import { invoke } from "@tauri-apps/api/core";
 import Title from "./Title.vue";
 import Login from "./Login.vue";
 import Forget from "./Forget.vue";
@@ -14,6 +15,16 @@ import { useWindowState } from "./useWindowState";
 const page = ref(3)
 
 const { maximized } = useWindowState()
+
+onMounted(async () => {
+  try {
+    if (await invoke("vault_exists")) {
+      page.value = 0
+    }
+  } catch {
+    // 非 Tauri 环境或读取失败时停留在创建页
+  }
+})
 </script>
 
 <template>

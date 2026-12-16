@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue';
+import { invoke } from '@tauri-apps/api/core';
 
 const passwd = ref('')
 const confirm_passwd = ref('')
@@ -13,12 +14,83 @@ const safe_answer2 = ref('')
 const safe_question3 = ref('')
 const safe_answer3 = ref('')
 
+const submitting = ref(false)
+const error = ref('')
+const success = ref('')
+
 const mismatch = computed(
   () => confirm_passwd.value.length > 0 && passwd.value !== confirm_passwd.value
 )
 
-async function create() {
+function validate() {
+  if (passwd.value.trim().length === 0) return '主密码不能为空'
+  if (passwd.value.length < 12) return '主密码至少需要 12 位'
+  if (passwd.value !== confirm_passwd.value) return '两次输入的主密码不一致'
 
+  const questions = [
+    [safe_question1.value, safe_answer1.value],
+    [safe_question2.value, safe_answer2.value],
+    [safe_question3.value, safe_answer3.value],
+  ]
+
+  for (let i = 0; i < questions.length; i += 1) {
+    const [question, answer] = questions[i]
+    if (!question.trim()) return `第 ${i + 1} 个安全问题不能为空`
+    if (!answer.trim()) return `第 ${i + 1} 个安全问题的答案不能为空`
+    if (question.trim().length > 200) return `第 ${i + 1} 个安全问题不能超过 200 个字符`
+    if (answer.trim().length > 200) return `第 ${i + 1} 个安全问题的答案不能超过 200 个字符`
+  }
+
+  return ''
+}
+
+function errorMessage(err) {
+  if (typeof err === 'string') return err
+  if (err && typeof err.message === 'string') return err.message
+  return '创建失败，请稍后重试'
+}
+
+async function create() {
+  if (submitting.value) return
+
+  error.value = ''
+  success.value = ''
+
+  const message = validate()
+  if (message) {
+    error.value = message
+    return
+  }
+
+  submitting.value = true
+
+  try {
+    await invoke('create_vault', {
+      request: {
+        masterPassword: passwd.value,
+        securityQuestions: [
+          { question: safe_question1.value, answer: safe_answer1.value },
+          { question: safe_question2.value, answer: safe_answer2.value },
+          { question: safe_question3.value, answer: safe_answer3.value },
+        ],
+      },
+    })
+
+    passwd.value = ''
+    confirm_passwd.value = ''
+    safe_question1.value = ''
+    safe_answer1.value = ''
+    safe_question2.value = ''
+    safe_answer2.value = ''
+    safe_question3.value = ''
+    safe_answer3.value = ''
+
+    success.value = '加密笔记本已创建，请妥善保管主密码'
+  } catch (err) {
+    error.value = errorMessage(err)
+  } finally {
+    submitting.value = false
+  }
 }
 </script>
 
@@ -110,8 +182,17 @@ async function create() {
       </fieldset>
     </section>
 
+    <p v-if="error" class="letter__message letter__message--error" role="alert">
+      {{ error }}
+    </p>
+    <p v-else-if="success" class="letter__message letter__message--success" role="status">
+      {{ success }}
+    </p>
+
     <div class="letter__actions">
-      <button class="seal-button" type="submit">创建笔记本</button>
+      <button class="seal-button" type="submit" :disabled="submitting">
+        {{ submitting ? '创建中…' : '创建笔记本' }}
+      </button>
     </div>
   </form>
 </template>
@@ -307,6 +388,20 @@ async function create() {
   gap: 0 28px;
 }
 
+.letter__message {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  letter-spacing: 0.04em;
+}
+
+.letter__message--error {
+  color: var(--seal);
+}
+
+.letter__message--success {
+  color: #476a4d;
+}
+
 .letter__actions {
   display: flex;
   justify-content: flex-end;
@@ -344,6 +439,11 @@ async function create() {
 .seal-button:active {
   transform: translateY(1px);
   filter: brightness(0.96);
+}
+
+.seal-button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 .seal-button:focus-visible {
