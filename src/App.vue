@@ -34,7 +34,7 @@ onMounted(async () => {
       <Login v-if="page === 0"></Login>
       <Forget v-if="page === 2"></Forget>
       <Note v-if="page === 1"></Note>
-      <New v-if="page === 3"></New>
+      <New v-if="page === 3" @finished="() => page = 1"></New>
     </main>
   </div>
 </template>

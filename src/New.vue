@@ -17,6 +17,9 @@ const safe_answer3 = ref('')
 const submitting = ref(false)
 const error = ref('')
 const success = ref('')
+const finished = ref(false)
+
+const emit = defineEmits(['finished'])
 
 const mismatch = computed(
   () => confirm_passwd.value.length > 0 && passwd.value !== confirm_passwd.value
@@ -86,6 +89,7 @@ async function create() {
     safe_answer3.value = ''
 
     success.value = '加密笔记本已创建，请妥善保管主密码'
+    finished.value = true
   } catch (err) {
     error.value = errorMessage(err)
   } finally {
@@ -190,8 +194,11 @@ async function create() {
     </p>
 
     <div class="letter__actions">
-      <button class="seal-button" type="submit" :disabled="submitting">
+      <button v-if="!finished" class="seal-button" type="submit" :disabled="submitting">
         {{ submitting ? '创建中…' : '创建笔记本' }}
+      </button>
+      <button v-else class="seal-button" type="button" @click="emit('finished')">
+        开始使用
       </button>
     </div>
   </form>
