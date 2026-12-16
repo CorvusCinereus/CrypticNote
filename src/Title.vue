@@ -26,21 +26,7 @@ async function close() {
     data-tauri-drag-region="deep"
   >
     <div class="titlebar__brand">
-      <svg
-        class="titlebar__mark"
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-        focusable="false"
-      >
-        <rect x="3" y="7" width="10" height="7" rx="2" />
-        <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
-        <circle cx="8" cy="10.5" r="1" fill="currentColor" stroke="none" />
-      </svg>
+      <img class="titlebar__mark" src="/icon.svg" alt="" />
       <span class="titlebar__title">CrypticNote</span>
     </div>
 
