@@ -196,4 +196,11 @@ body {
     padding: 40px 20px 40px 72px;
   }
 }
+
+@media (max-height: 560px) {
+  .container {
+    padding-top: 36px;
+    padding-bottom: 36px;
+  }
+}
 </style>
