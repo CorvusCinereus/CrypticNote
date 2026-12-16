@@ -31,7 +31,7 @@ onMounted(async () => {
   <div class="app-shell" :class="{ 'app-shell--maximized': maximized }">
     <Title />
     <main class="container">
-      <Login v-if="page === 0"></Login>
+      <Login v-if="page === 0" @unlock="() => page = 1" @forget="() => page = 2"></Login>
       <Forget v-if="page === 2"></Forget>
       <Note v-if="page === 1"></Note>
       <New v-if="page === 3" @finished="() => page = 1"></New>

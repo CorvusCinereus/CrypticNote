@@ -50,6 +50,12 @@ pub struct SecurityQuestionInput {
     answer: String,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnlockVaultRequest {
+    master_password: String,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct VaultFile {
@@ -106,6 +112,12 @@ pub fn create_vault(app: AppHandle, request: CreateVaultRequest) -> Result<(), S
     create_vault_in_dir(&dir, request)
 }
 
+#[tauri::command]
+pub fn unlock_vault(app: AppHandle, request: UnlockVaultRequest) -> Result<(), String> {
+    let path = vault_path(&app)?;
+    unlock_vault_at(&path, request)
+}
+
 fn vault_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app_data_dir(app)?.join(VAULT_FILE_NAME))
 }
@@ -127,6 +139,54 @@ fn create_vault_in_dir(dir: &Path, request: CreateVaultRequest) -> Result<(), St
 
     fs::create_dir_all(dir).map_err(|e| format!("创建应用数据目录失败: {e}"))?;
     write_atomic_private(&path, &json)
+}
+
+fn unlock_vault_at(path: &Path, request: UnlockVaultRequest) -> Result<(), String> {
+    let master_password = Zeroizing::new(request.master_password);
+    if master_password.trim().is_empty() {
+        return Err("主密码不能为空".to_string());
+    }
+    if master_password.len() > MAX_PASSWORD_BYTES {
+        return Err("主密码过长".to_string());
+    }
+
+    let bytes = fs::read(path).map_err(|e| format!("读取加密笔记本失败: {e}"))?;
+    let vault: VaultFile =
+        serde_json::from_slice(&bytes).map_err(|e| format!("加密笔记本格式无效: {e}"))?;
+
+    if vault.version != VAULT_VERSION {
+        return Err("不支持的加密笔记本版本".to_string());
+    }
+    if vault.kdf.algorithm != KDF_ALGORITHM {
+        return Err("不支持的密钥派生算法".to_string());
+    }
+
+    let salt = BASE64
+        .decode(&vault.kdf.salt)
+        .map_err(|_| "无效的密钥盐值".to_string())?;
+    if salt.len() != SALT_LEN {
+        return Err("无效的密钥盐值长度".to_string());
+    }
+
+    let mut kek = derive_key(
+        master_password.as_str(),
+        &salt,
+        vault.kdf.memory_kib,
+        vault.kdf.iterations,
+        vault.kdf.parallelism,
+    )?;
+
+    // 解密数据密钥即可验证主密码是否正确。
+    let result = decrypt_blob(&kek, &vault.key_wrapper, AAD_DATA_KEY);
+    kek.zeroize();
+
+    match result {
+        Ok(mut data_key) => {
+            data_key.zeroize();
+            Ok(())
+        }
+        Err(_) => Err("主密码错误".to_string()),
+    }
 }
 
 fn build_vault(request: CreateVaultRequest) -> Result<VaultFile, String> {
@@ -359,7 +419,6 @@ fn write_atomic_private(path: &Path, contents: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(test)]
 fn decrypt_blob(key: &[u8; KEY_LEN], blob: &EncryptedBlob, aad: &[u8]) -> Result<Vec<u8>, String> {
     if blob.algorithm != CIPHER_ALGORITHM {
         return Err("不支持的加密算法".to_string());
@@ -494,6 +553,47 @@ mod tests {
         assert!(saved.get("masterPassword").is_none());
 
         assert!(create_vault_in_dir(&dir, sample_request()).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unlocks_with_correct_password_only() {
+        let dir = std::env::temp_dir().join(format!(
+            "crypticnote-test-unlock-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        create_vault_in_dir(&dir, sample_request()).unwrap();
+        let path = dir.join(VAULT_FILE_NAME);
+
+        unlock_vault_at(
+            &path,
+            UnlockVaultRequest {
+                master_password: "correct-horse-battery".to_string(),
+            },
+        )
+        .unwrap();
+
+        let err = unlock_vault_at(
+            &path,
+            UnlockVaultRequest {
+                master_password: "wrong-password-123".to_string(),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err, "主密码错误");
+
+        assert!(unlock_vault_at(
+            &path,
+            UnlockVaultRequest {
+                master_password: "   ".to_string(),
+            },
+        )
+        .is_err());
+
         let _ = fs::remove_dir_all(&dir);
     }
 }
