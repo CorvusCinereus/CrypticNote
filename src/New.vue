@@ -19,7 +19,20 @@ const error = ref('')
 const success = ref('')
 const finished = ref(false)
 
+const props = defineProps({
+  resetAnswers: { type: Array, default: null },
+})
+
 const emit = defineEmits(['finished'])
+
+const is_reset = computed(
+  () => Array.isArray(props.resetAnswers) && props.resetAnswers.length > 0
+)
+
+const submit_label = computed(() => {
+  if (submitting.value) return is_reset.value ? '重置中…' : '创建中…'
+  return is_reset.value ? '重置并保存' : '创建笔记本'
+})
 
 const mismatch = computed(
   () => confirm_passwd.value.length > 0 && passwd.value !== confirm_passwd.value
@@ -27,7 +40,6 @@ const mismatch = computed(
 
 function validate() {
   if (passwd.value.trim().length === 0) return '主密码不能为空'
-  if (passwd.value.length < 12) return '主密码至少需要 12 位'
   if (passwd.value !== confirm_passwd.value) return '两次输入的主密码不一致'
 
   const questions = [
@@ -50,7 +62,7 @@ function validate() {
 function errorMessage(err) {
   if (typeof err === 'string') return err
   if (err && typeof err.message === 'string') return err.message
-  return '创建失败，请稍后重试'
+  return '保存失败，请稍后重试'
 }
 
 async function create() {
@@ -68,16 +80,28 @@ async function create() {
   submitting.value = true
 
   try {
-    await invoke('create_vault', {
-      request: {
-        masterPassword: passwd.value,
-        securityQuestions: [
-          { question: safe_question1.value, answer: safe_answer1.value },
-          { question: safe_question2.value, answer: safe_answer2.value },
-          { question: safe_question3.value, answer: safe_answer3.value },
-        ],
-      },
-    })
+    const securityQuestions = [
+      { question: safe_question1.value, answer: safe_answer1.value },
+      { question: safe_question2.value, answer: safe_answer2.value },
+      { question: safe_question3.value, answer: safe_answer3.value },
+    ]
+
+    if (is_reset.value) {
+      await invoke('reset_vault', {
+        request: {
+          answers: props.resetAnswers,
+          masterPassword: passwd.value,
+          securityQuestions,
+        },
+      })
+    } else {
+      await invoke('create_vault', {
+        request: {
+          masterPassword: passwd.value,
+          securityQuestions,
+        },
+      })
+    }
 
     passwd.value = ''
     confirm_passwd.value = ''
@@ -88,7 +112,9 @@ async function create() {
     safe_question3.value = ''
     safe_answer3.value = ''
 
-    success.value = '加密笔记本已创建，请妥善保管主密码'
+    success.value = is_reset.value
+      ? '主密码已重置，请妥善保管新的主密码'
+      : '加密笔记本已创建，请妥善保管主密码'
     finished.value = true
   } catch (err) {
     error.value = errorMessage(err)
@@ -103,8 +129,10 @@ async function create() {
     <span class="letter__seal" aria-hidden="true">密</span>
 
     <header class="letter__head">
-      <h1 class="letter__title">创建你的加密笔记本</h1>
-      <p class="letter__lead">设置主密码与恢复方式，之后无法跳过此步骤</p>
+      <h1 class="letter__title">{{ is_reset ? '重设主密码' : '创建你的加密笔记本' }}</h1>
+      <p class="letter__lead">
+        {{ is_reset ? '身份已验证，设置新的主密码与安全问题' : '设置主密码与恢复方式，之后无法跳过此步骤' }}
+      </p>
     </header>
 
     <section class="letter__section">
@@ -117,7 +145,7 @@ async function create() {
           class="field__input"
           type="password"
           autocomplete="new-password"
-          placeholder="至少 12 位"
+          placeholder="输入主密码"
           v-model="passwd"
         >
       </div>
@@ -195,7 +223,7 @@ async function create() {
 
     <div class="letter__actions">
       <button v-if="!finished" class="seal-button" type="submit" :disabled="submitting">
-        {{ submitting ? '创建中…' : '创建笔记本' }}
+        {{ submit_label }}
       </button>
       <button v-else class="seal-button" type="button" @click="emit('finished')">
         开始使用

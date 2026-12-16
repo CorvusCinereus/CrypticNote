@@ -13,8 +13,26 @@ import { useWindowState } from "./useWindowState";
 // 2 -- Forget
 // 3 -- New
 const page = ref(3)
+// 从找回密码流程带过来的已验证答案；普通创建流程为 null
+const reset_answers = ref(null)
 
 const { maximized } = useWindowState()
+
+function open_forget() {
+  reset_answers.value = null
+  page.value = 2
+}
+
+function on_new_passwd(answers) {
+  if (!Array.isArray(answers) || answers.length === 0) return
+  reset_answers.value = answers
+  page.value = 3
+}
+
+function on_finished() {
+  reset_answers.value = null
+  page.value = 1
+}
 
 onMounted(async () => {
   try {
@@ -31,10 +49,10 @@ onMounted(async () => {
   <div class="app-shell" :class="{ 'app-shell--maximized': maximized }">
     <Title />
     <main class="container">
-      <Login v-if="page === 0" @unlock="() => page = 1" @forget="() => page = 2"></Login>
-      <Forget v-if="page === 2"></Forget>
+      <Login v-if="page === 0" @unlock="() => page = 1" @forget="open_forget"></Login>
+      <Forget v-if="page === 2" @back="() => page = 1" @new_passwd="on_new_passwd"></Forget>
       <Note v-if="page === 1"></Note>
-      <New v-if="page === 3" @finished="() => page = 1"></New>
+      <New v-if="page === 3" :reset-answers="reset_answers" @finished="on_finished"></New>
     </main>
   </div>
 </template>

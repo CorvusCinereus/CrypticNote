@@ -8,7 +8,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             vault::create_vault,
             vault::unlock_vault,
-            vault::vault_exists
+            vault::vault_exists,
+            vault::security_questions,
+            vault::verify_security_answers,
+            vault::reset_vault
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
