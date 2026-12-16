@@ -2,6 +2,9 @@
   "name": "crypticnote",
   "private": true,
   "version": "0.1.0",
+  "description": "本地优先的加密笔记本桌面应用",
+  "author": "CorvusCinereus <kamenrider2024@163.com>",
+  "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "vite",
