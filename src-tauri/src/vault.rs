@@ -271,9 +271,7 @@ pub fn save_note(
     request: SaveNoteRequest,
 ) -> Result<NoteSummary, String> {
     let path = vault_path(&app)?;
-    with_data_key(&state, |data_key| {
-        save_note_at(&path, data_key, request)
-    })
+    with_data_key(&state, |data_key| save_note_at(&path, data_key, request))
 }
 
 #[tauri::command]
@@ -283,9 +281,7 @@ pub fn delete_note(
     request: NoteIdRequest,
 ) -> Result<(), String> {
     let path = vault_path(&app)?;
-    with_data_key(&state, |_data_key| {
-        delete_note_at(&path, &request.id)
-    })
+    with_data_key(&state, |_data_key| delete_note_at(&path, &request.id))
 }
 
 fn set_session_key(state: &State<'_, VaultSession>, data_key: [u8; KEY_LEN]) -> Result<(), String> {
@@ -520,7 +516,9 @@ fn verify_answers_against(
         return Err("加密笔记本中的安全问题数量无效".to_string());
     }
     if answers.len() != records.len() {
-        return Err(format!("请回答全部 {EXPECTED_SECURITY_QUESTIONS} 个安全问题"));
+        return Err(format!(
+            "请回答全部 {EXPECTED_SECURITY_QUESTIONS} 个安全问题"
+        ));
     }
 
     for (index, (record, answer)) in records.iter().zip(answers).enumerate() {
@@ -1075,13 +1073,15 @@ mod tests {
         .unwrap_err();
         assert_eq!(err, "主密码错误");
 
-        assert!(unlock_vault_at(
-            &path,
-            UnlockVaultRequest {
-                master_password: "   ".to_string(),
-            },
-        )
-        .is_err());
+        assert!(
+            unlock_vault_at(
+                &path,
+                UnlockVaultRequest {
+                    master_password: "   ".to_string(),
+                },
+            )
+            .is_err()
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1105,7 +1105,10 @@ mod tests {
             .into_iter()
             .map(|record| record.prompt)
             .collect();
-        assert_eq!(prompts, vec!["第一所学校？", "最爱的一本书？", "出生城市？"]);
+        assert_eq!(
+            prompts,
+            vec!["第一所学校？", "最爱的一本书？", "出生城市？"]
+        );
 
         // 答案规范化：空白折叠、大小写不敏感。
         verify_answers_at(
@@ -1133,25 +1136,29 @@ mod tests {
         .unwrap_err();
         assert_eq!(err, "安全问题答案不正确");
 
-        assert!(verify_answers_at(
-            &path,
-            VerifyAnswersRequest {
-                answers: vec![
-                    "morning hill".to_string(),
-                    "   ".to_string(),
-                    "杭州".to_string(),
-                ],
-            },
-        )
-        .is_err());
+        assert!(
+            verify_answers_at(
+                &path,
+                VerifyAnswersRequest {
+                    answers: vec![
+                        "morning hill".to_string(),
+                        "   ".to_string(),
+                        "杭州".to_string(),
+                    ],
+                },
+            )
+            .is_err()
+        );
 
-        assert!(verify_answers_at(
-            &path,
-            VerifyAnswersRequest {
-                answers: vec!["morning hill".to_string()],
-            },
-        )
-        .is_err());
+        assert!(
+            verify_answers_at(
+                &path,
+                VerifyAnswersRequest {
+                    answers: vec!["morning hill".to_string()],
+                },
+            )
+            .is_err()
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1188,7 +1195,8 @@ mod tests {
 
         let before = read_vault(&path).unwrap();
         let before_salt = decode_kdf_salt(&before.kdf).unwrap();
-        let before_key = derive_kdf_key("correct-horse-battery", &before.kdf, &before_salt).unwrap();
+        let before_key =
+            derive_kdf_key("correct-horse-battery", &before.kdf, &before_salt).unwrap();
         let before_data_key = decrypt_blob(&before_key, &before.key_wrapper, AAD_DATA_KEY).unwrap();
 
         // 答案错误时拒绝重置，原主密码仍然有效。
@@ -1229,13 +1237,15 @@ mod tests {
         )
         .unwrap();
 
-        assert!(unlock_vault_at(
-            &path,
-            UnlockVaultRequest {
-                master_password: "correct-horse-battery".to_string(),
-            },
-        )
-        .is_err());
+        assert!(
+            unlock_vault_at(
+                &path,
+                UnlockVaultRequest {
+                    master_password: "correct-horse-battery".to_string(),
+                },
+            )
+            .is_err()
+        );
         unlock_vault_at(
             &path,
             UnlockVaultRequest {
@@ -1252,17 +1262,19 @@ mod tests {
         assert_eq!(after.security_questions[0].prompt, "新的问题一？");
 
         // 旧答案失效，新答案可验证。
-        assert!(verify_answers_at(
-            &path,
-            VerifyAnswersRequest {
-                answers: vec![
-                    "morning hill".to_string(),
-                    "山海经".to_string(),
-                    "杭州".to_string(),
-                ],
-            },
-        )
-        .is_err());
+        assert!(
+            verify_answers_at(
+                &path,
+                VerifyAnswersRequest {
+                    answers: vec![
+                        "morning hill".to_string(),
+                        "山海经".to_string(),
+                        "杭州".to_string(),
+                    ],
+                },
+            )
+            .is_err()
+        );
         verify_answers_at(
             &path,
             VerifyAnswersRequest {
@@ -1329,13 +1341,15 @@ mod tests {
         )
         .unwrap();
 
-        assert!(unlock_vault_at(
-            &path,
-            UnlockVaultRequest {
-                master_password: "correct-horse-battery".to_string(),
-            },
-        )
-        .is_err());
+        assert!(
+            unlock_vault_at(
+                &path,
+                UnlockVaultRequest {
+                    master_password: "correct-horse-battery".to_string(),
+                },
+            )
+            .is_err()
+        );
         unlock_vault_at(
             &path,
             UnlockVaultRequest {
@@ -1382,7 +1396,10 @@ mod tests {
         assert!(!raw.contains("今天下雨"));
         assert!(!raw.contains("今天下雨，宜读书。"));
 
-        assert_eq!(read_note_at(&path, &data_key, &created.id).unwrap(), "今天下雨，宜读书。");
+        assert_eq!(
+            read_note_at(&path, &data_key, &created.id).unwrap(),
+            "今天下雨，宜读书。"
+        );
         let listed = list_notes_at(&path, &data_key).unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].title, "日记");
@@ -1399,7 +1416,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(list_notes_at(&path, &data_key).unwrap().len(), 1);
-        assert_eq!(read_note_at(&path, &data_key, &created.id).unwrap(), "雨停了。");
+        assert_eq!(
+            read_note_at(&path, &data_key, &created.id).unwrap(),
+            "雨停了。"
+        );
 
         // 错误密钥无法解密。
         assert!(read_note_at(&path, &[7u8; KEY_LEN], &created.id).is_err());
@@ -1418,7 +1438,10 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(read_note_at(&path, &data_key, &created.id).unwrap(), "雨停了。");
+        assert_eq!(
+            read_note_at(&path, &data_key, &created.id).unwrap(),
+            "雨停了。"
+        );
 
         delete_note_at(&path, &created.id).unwrap();
         assert!(list_notes_at(&path, &data_key).unwrap().is_empty());

@@ -19,7 +19,8 @@
 
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { ask } from '@tauri-apps/plugin-dialog';
 
 const search = ref('')
 const notes = ref([])
@@ -85,7 +86,21 @@ async function load_note(item) {
 }
 
 async function delete_note(item) {
-  if (!window.confirm(`确定删除笔记“${item.title}”吗？删除后无法恢复。`)) return
+  const message = `确定删除笔记“${item.title}”吗？删除后无法恢复。`
+  let confirmed = false
+  try {
+    confirmed = isTauri()
+      ? await ask(message, {
+          title: '删除笔记',
+          kind: 'warning',
+          okLabel: '删除',
+          cancelLabel: '取消',
+        })
+      : window.confirm(message)
+  } catch {
+    confirmed = false
+  }
+  if (!confirmed) return
 
   error.value = ''
   status.value = ''
