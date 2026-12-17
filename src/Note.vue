@@ -21,6 +21,9 @@
 import { computed, nextTick, onMounted, ref } from 'vue';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { ask, open, save } from '@tauri-apps/plugin-dialog';
+import { openUrl } from '@tauri-apps/plugin-opener';
+import { marked } from 'marked';
+import DOMPurify from 'dompurify';
 
 const search = ref('')
 const notes = ref([])
@@ -252,142 +255,56 @@ async function export_note() {
   }
 }
 
-// ---- Markdown 实时预览（先转义 HTML，再按块级/行内规则渲染） ----
+// ---- Markdown 实时预览（marked 解析 + DOMPurify 消毒） ----
 
-const ESCAPE_MAP = {
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  '"': '&quot;',
-  "'": '&#39;',
-}
+marked.use({
+  gfm: true,
+  breaks: false,
+  async: false,
+});
 
-function escape_html(value) {
-  return String(value).replace(/[&<>"']/g, (ch) => ESCAPE_MAP[ch])
-}
-
-function render_emphasis(text) {
-  return text
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/__([^_]+)__/g, '<strong>$1</strong>')
-    .replace(/~~([^~]+)~~/g, '<del>$1</del>')
-    .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
-    .replace(/(^|[^_])_([^_\n]+)_/g, '$1<em>$2</em>')
-}
-
-function render_inline(raw) {
-  const tokens = []
-  const stash = (html) => {
-    tokens.push(html)
-    return `\u0000${tokens.length - 1}\u0000`
+DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+  if (node.tagName === 'A') {
+    const href = node.getAttribute('href') ?? '';
+    if (/^(https?:|mailto:|tel:)/i.test(href)) {
+      node.setAttribute('target', '_blank');
+      node.setAttribute('rel', 'noopener noreferrer');
+    }
   }
+});
 
-  let out = escape_html(raw).replace(/`([^`]+)`/g, (_, code) =>
-    stash(`<code>${code}</code>`)
-  )
-
-  out = out.replace(
-    /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
-    (_, label, url) =>
-      stash(
-        `<a href="${url}" target="_blank" rel="noopener noreferrer">${render_emphasis(label)}</a>`
-      )
-  )
-
-  out = render_emphasis(out)
-  return out.replace(/\u0000(\d+)\u0000/g, (_, index) => tokens[Number(index)])
-}
+const SANITIZE_OPTIONS = {
+  USE_PROFILES: { html: true },
+  ADD_ATTR: ['target'],
+  FORBID_TAGS: ['style', 'form', 'textarea', 'select', 'option', 'button'],
+  FORBID_ATTR: ['style', 'srcset'],
+};
 
 function render_markdown(source) {
-  const lines = String(source ?? '')
-    .replace(/\u0000/g, '')
-    .replace(/\r\n?/g, '\n')
-    .split('\n')
-  const html = []
-  let paragraph = []
-  let list = null
-
-  const flush_paragraph = () => {
-    if (paragraph.length === 0) return
-    html.push(`<p>${paragraph.map(render_inline).join('<br>')}</p>`)
-    paragraph = []
-  }
-
-  const close_list = () => {
-    if (!list) return
-    html.push(`</${list}>`)
-    list = null
-  }
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i]
-
-    if (/^```/.test(line)) {
-      flush_paragraph()
-      close_list()
-      const code = []
-      i += 1
-      while (i < lines.length && !/^```/.test(lines[i])) {
-        code.push(lines[i])
-        i += 1
-      }
-      html.push(`<pre><code>${escape_html(code.join('\n'))}</code></pre>`)
-      continue
-    }
-
-    if (line.trim() === '') {
-      flush_paragraph()
-      close_list()
-      continue
-    }
-
-    if (/^\s*(---+|\*\*\*+|___+)\s*$/.test(line)) {
-      flush_paragraph()
-      close_list()
-      html.push('<hr>')
-      continue
-    }
-
-    const heading = line.match(/^(#{1,6})\s+(.*)$/)
-    if (heading) {
-      flush_paragraph()
-      close_list()
-      const level = heading[1].length
-      html.push(`<h${level}>${render_inline(heading[2])}</h${level}>`)
-      continue
-    }
-
-    const quote = line.match(/^>\s?(.*)$/)
-    if (quote) {
-      flush_paragraph()
-      close_list()
-      html.push(`<blockquote>${render_inline(quote[1])}</blockquote>`)
-      continue
-    }
-
-    const ul_item = line.match(/^\s*[-*+]\s+(.*)$/)
-    const ol_item = line.match(/^\s*\d+[.)]\s+(.*)$/)
-    if (ul_item || ol_item) {
-      flush_paragraph()
-      const kind = ul_item ? 'ul' : 'ol'
-      if (list !== kind) {
-        close_list()
-        html.push(`<${kind}>`)
-        list = kind
-      }
-      html.push(`<li>${render_inline((ul_item || ol_item)[1])}</li>`)
-      continue
-    }
-
-    paragraph.push(line)
-  }
-
-  flush_paragraph()
-  close_list()
-  return html.join('')
+  const html = marked.parse(String(source ?? ''));
+  return DOMPurify.sanitize(html, SANITIZE_OPTIONS);
 }
 
-const rendered = computed(() => render_markdown(content.value))
+const rendered = computed(() => render_markdown(content.value));
+
+async function on_preview_click(event) {
+  const anchor = event.target instanceof Element ? event.target.closest('a') : null;
+  if (!anchor) return;
+
+  const href = (anchor.getAttribute('href') ?? '').trim();
+  event.preventDefault();
+  if (!/^(https?:|mailto:|tel:)/i.test(href)) return;
+
+  try {
+    if (isTauri()) {
+      await openUrl(href);
+    } else {
+      window.open(href, '_blank', 'noopener,noreferrer');
+    }
+  } catch {
+    error.value = '无法打开链接';
+  }
+}
 
 onMounted(refresh_notes)
 </script>
@@ -560,7 +477,12 @@ onMounted(refresh_notes)
 
         <div class="notes__pane notes__pane--preview">
           <span class="ef-eyebrow slash notes__pane-label">Preview</span>
-          <article class="notes__preview ef-prose" aria-label="预览" v-html="rendered"></article>
+          <article
+            class="notes__preview ef-prose"
+            aria-label="预览"
+            v-html="rendered"
+            @click="on_preview_click"
+          ></article>
         </div>
       </div>
     </section>
@@ -1103,6 +1025,86 @@ onMounted(refresh_notes)
   margin: 1.35rem 0;
   border: 0;
   border-top: 1px solid var(--ef-rule);
+}
+
+.notes__preview :deep(a:hover) {
+  color: var(--ef-ink-2);
+}
+
+.notes__preview :deep(table) {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  margin: 0 0 1em;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.925em;
+  line-height: 1.65;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ef-rule) transparent;
+}
+
+.notes__preview :deep(th),
+.notes__preview :deep(td) {
+  padding: 0.45rem 0.7rem;
+  text-align: left;
+  vertical-align: top;
+  border: 1px solid var(--ef-rule);
+}
+
+.notes__preview :deep(th) {
+  font-family: var(--ef-font-ui);
+  font-weight: 700;
+  color: var(--ef-ink);
+  white-space: nowrap;
+  background: var(--ef-paper);
+}
+
+.notes__preview :deep(td) {
+  background: var(--ef-panel);
+}
+
+.notes__preview :deep(tr:nth-child(even) td) {
+  background: var(--ef-paper);
+}
+
+.notes__preview :deep(img) {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0.75em 0;
+  border: 1px solid var(--ef-rule);
+}
+
+.notes__preview :deep(ul:has(> li > input[type='checkbox'])) {
+  padding-left: 0;
+  list-style: none;
+}
+
+.notes__preview :deep(input[type='checkbox']) {
+  margin: 0 0.45em 0 0;
+  vertical-align: middle;
+  accent-color: var(--ef-ink);
+}
+
+.notes__preview :deep(kbd) {
+  padding: 0.1em 0.4em;
+  font-family: var(--ef-font-mono);
+  font-size: 0.82em;
+  background: var(--ef-paper);
+  border: 1px solid var(--ef-rule);
+  border-bottom-width: 2px;
+}
+
+.notes__preview :deep(details) {
+  margin: 0 0 1em;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--ef-rule);
+}
+
+.notes__preview :deep(summary) {
+  font-weight: 700;
+  cursor: pointer;
 }
 
 @media (max-width: 1100px) {

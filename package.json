@@ -19,6 +19,8 @@
     "@tauri-apps/plugin-dialog": "~2",
     "@tauri-apps/plugin-opener": "^2",
     "@tauri-apps/plugin-store": "~2",
+    "dompurify": "^3.5.1",
+    "marked": "^18.4.2",
     "vue": "^3.5.13"
   },
   "devDependencies": {
