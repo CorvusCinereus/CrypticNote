@@ -47,6 +47,7 @@ const MAX_ANSWER_CHARS: usize = 200;
 const MAX_ANSWER_BYTES: usize = 1024;
 const MAX_NOTE_TITLE_CHARS: usize = 200;
 const MAX_NOTE_BODY_BYTES: usize = 1024 * 1024;
+const MAX_IMPORT_FILE_BYTES: usize = MAX_NOTE_BODY_BYTES + 4096;
 const MAX_NOTES: usize = 10_000;
 
 // OWASP 推荐的 Argon2id 最低参数（19 MiB 内存，2 次迭代）。
@@ -106,6 +107,19 @@ pub struct SaveNoteRequest {
 #[serde(rename_all = "camelCase")]
 pub struct NoteIdRequest {
     id: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportNoteRequest {
+    id: String,
+    path: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportNotesRequest {
+    paths: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -282,6 +296,42 @@ pub fn delete_note(
 ) -> Result<(), String> {
     let path = vault_path(&app)?;
     with_data_key(&state, |_data_key| delete_note_at(&path, &request.id))
+}
+
+/// 将指定笔记解密后以明文 Markdown 写出，导出的文件无需密码即可阅读。
+#[tauri::command]
+pub fn export_note(
+    app: AppHandle,
+    state: State<'_, VaultSession>,
+    request: ExportNoteRequest,
+) -> Result<(), String> {
+    let path = vault_path(&app)?;
+    let export_path = PathBuf::from(request.path.trim());
+    if export_path.as_os_str().is_empty() {
+        return Err("导出路径不能为空".to_string());
+    }
+    with_data_key(&state, |data_key| {
+        export_note_at(&path, data_key, &request.id, &export_path)
+    })
+}
+
+/// 读取明文笔记文件，并用当前会话的数据密钥加密后写入加密笔记本。
+#[tauri::command]
+pub fn import_notes(
+    app: AppHandle,
+    state: State<'_, VaultSession>,
+    request: ImportNotesRequest,
+) -> Result<Vec<NoteSummary>, String> {
+    let path = vault_path(&app)?;
+    let paths: Vec<PathBuf> = request
+        .paths
+        .into_iter()
+        .map(|item| PathBuf::from(item.trim()))
+        .filter(|item| !item.as_os_str().is_empty())
+        .collect();
+    with_data_key(&state, |data_key| {
+        import_note_files_at(&path, data_key, &paths)
+    })
 }
 
 fn set_session_key(state: &State<'_, VaultSession>, data_key: [u8; KEY_LEN]) -> Result<(), String> {
@@ -652,6 +702,104 @@ fn save_note_at(
 
     write_vault(path, &vault)?;
     Ok(NoteSummary { id, title })
+}
+
+fn export_note_at(
+    vault_path: &Path,
+    data_key: &[u8; KEY_LEN],
+    id: &str,
+    export_path: &Path,
+) -> Result<(), String> {
+    let vault = read_vault(vault_path)?;
+    let note = find_note(&vault, id)?;
+    let title = decrypt_note_field(data_key, &note.title, AAD_NOTE_TITLE, &note.id)?;
+    let body = decrypt_note_field(data_key, &note.body, AAD_NOTE_BODY, &note.id)?;
+    let contents = format_export_note(&title, &body);
+    fs::write(export_path, contents).map_err(|e| format!("写入导出文件失败: {e}"))
+}
+
+fn format_export_note(title: &str, body: &str) -> String {
+    // 标题在界面中是单行输入，这里仍将换行替换为空格，保证 Markdown 标题行可读。
+    let single_line_title = title.replace(['\r', '\n'], " ");
+    format!("# {single_line_title}\n\n{body}")
+}
+
+fn parse_imported_note(file_path: &Path, content: &str) -> Result<(String, String), String> {
+    let content = content.strip_prefix('\u{feff}').unwrap_or(content);
+    let (first_line, rest) = match content.find('\n') {
+        Some(index) => (&content[..index], &content[index + 1..]),
+        None => (content, ""),
+    };
+    let first_line = first_line.strip_suffix('\r').unwrap_or(first_line);
+
+    if let Some(heading) = first_line.strip_prefix("# ") {
+        let title = heading.trim();
+        if !title.is_empty() {
+            let body = rest
+                .strip_prefix("\r\n")
+                .or_else(|| rest.strip_prefix('\n'))
+                .unwrap_or(rest);
+            return Ok((title.to_string(), body.to_string()));
+        }
+    }
+
+    let fallback_title = file_path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .map(str::trim)
+        .filter(|stem| !stem.is_empty())
+        .unwrap_or("导入的笔记");
+    let title: String = fallback_title.chars().take(MAX_NOTE_TITLE_CHARS).collect();
+    Ok((title, content.to_string()))
+}
+
+fn import_note_files_at(
+    vault_path: &Path,
+    data_key: &[u8; KEY_LEN],
+    paths: &[PathBuf],
+) -> Result<Vec<NoteSummary>, String> {
+    if paths.is_empty() {
+        return Err("请选择要导入的笔记文件".to_string());
+    }
+
+    let mut parsed_notes = Vec::with_capacity(paths.len());
+    for file_path in paths {
+        let metadata =
+            fs::metadata(file_path).map_err(|e| format!("读取导入文件失败: {e}"))?;
+        if !metadata.is_file() {
+            return Err("导入路径不是文件".to_string());
+        }
+        if metadata.len() > MAX_IMPORT_FILE_BYTES as u64 {
+            return Err("导入文件过大".to_string());
+        }
+        let bytes = fs::read(file_path).map_err(|e| format!("读取导入文件失败: {e}"))?;
+        let content = String::from_utf8(bytes).map_err(|_| "导入文件不是有效的 UTF-8 文本".to_string())?;
+        let (title, body) = parse_imported_note(file_path, &content)?;
+        let title = title.trim().to_string();
+        validate_note(&title, &body)?;
+        parsed_notes.push((title, body));
+    }
+
+    let mut vault = read_vault(vault_path)?;
+    if vault.notes.len().saturating_add(parsed_notes.len()) > MAX_NOTES {
+        return Err("笔记数量已达上限".to_string());
+    }
+
+    let mut summaries = Vec::with_capacity(parsed_notes.len());
+    for (title, body) in parsed_notes {
+        let id = new_note_id();
+        let title_blob = encrypt_note_field(data_key, title.as_bytes(), AAD_NOTE_TITLE, &id)?;
+        let body_blob = encrypt_note_field(data_key, body.as_bytes(), AAD_NOTE_BODY, &id)?;
+        vault.notes.push(EncryptedNote {
+            id: id.clone(),
+            title: title_blob,
+            body: body_blob,
+        });
+        summaries.push(NoteSummary { id, title });
+    }
+
+    write_vault(vault_path, &vault)?;
+    Ok(summaries)
 }
 
 fn delete_note_at(path: &Path, id: &str) -> Result<(), String> {
@@ -1446,6 +1594,159 @@ mod tests {
         delete_note_at(&path, &created.id).unwrap();
         assert!(list_notes_at(&path, &data_key).unwrap().is_empty());
         assert!(delete_note_at(&path, &created.id).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn exports_plaintext_note_readable_without_password() {
+        let dir = std::env::temp_dir().join(format!(
+            "crypticnote-test-export-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let data_key = create_vault_in_dir(&dir, sample_request()).unwrap();
+        let path = dir.join(VAULT_FILE_NAME);
+
+        let created = save_note_at(
+            &path,
+            &data_key,
+            SaveNoteRequest {
+                id: None,
+                title: "旅行计划".to_string(),
+                body: "## 周末\n\n- 登山\n- 看书".to_string(),
+            },
+        )
+        .unwrap();
+
+        let export_path = dir.join("旅行计划.md");
+        export_note_at(&path, &data_key, &created.id, &export_path).unwrap();
+
+        let exported = fs::read_to_string(&export_path).unwrap();
+        assert!(exported.contains("旅行计划"));
+        assert!(exported.contains("## 周末"));
+        assert!(exported.contains("- 登山"));
+
+        // 错误的密钥无法导出笔记；不存在的笔记也不能导出。
+        assert!(export_note_at(&path, &[9u8; KEY_LEN], &created.id, &export_path).is_err());
+        assert!(
+            export_note_at(&path, &data_key, "missing", &export_path).is_err()
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn imports_notes_and_encrypts_before_storing() {
+        let dir = std::env::temp_dir().join(format!(
+            "crypticnote-test-import-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let data_key = create_vault_in_dir(&dir, sample_request()).unwrap();
+        let path = dir.join(VAULT_FILE_NAME);
+
+        let markdown_path = dir.join("导入的笔记.md");
+        fs::write(
+            &markdown_path,
+            "# 导出格式\n\n第一行\n第二行\n",
+        )
+        .unwrap();
+        let plain_path = dir.join("随手记.txt");
+        fs::write(&plain_path, "没有标题的纯文本").unwrap();
+
+        let imported = import_note_files_at(
+            &path,
+            &data_key,
+            &[markdown_path.clone(), plain_path.clone()],
+        )
+        .unwrap();
+        assert_eq!(imported.len(), 2);
+        assert_eq!(imported[0].title, "导出格式");
+        assert_eq!(imported[1].title, "随手记");
+
+        // 导入后的笔记正文与标题都只以密文形式进入 vault.json。
+        let raw_vault = fs::read_to_string(&path).unwrap();
+        assert!(!raw_vault.contains("导出格式"));
+        assert!(!raw_vault.contains("第一行"));
+        assert!(!raw_vault.contains("没有标题的纯文本"));
+        assert!(!raw_vault.contains("随手记"));
+
+        // 只有持有正确数据密钥（由主密码解锁后得到）才能读回明文。
+        assert_eq!(
+            read_note_at(&path, &data_key, &imported[0].id).unwrap(),
+            "第一行\n第二行\n"
+        );
+        assert_eq!(
+            read_note_at(&path, &data_key, &imported[1].id).unwrap(),
+            "没有标题的纯文本"
+        );
+        assert!(read_note_at(&path, &[3u8; KEY_LEN], &imported[0].id).is_err());
+
+        // 导入的笔记同样能通过导出命令还原为明文文件。
+        let export_path = dir.join("再次导出.md");
+        export_note_at(&path, &data_key, &imported[0].id, &export_path).unwrap();
+        let exported = fs::read_to_string(&export_path).unwrap();
+        assert!(exported.contains("# 导出格式"));
+        assert!(exported.contains("第一行\n第二行\n"));
+
+        // 空列表与不存在的文件会报错。
+        assert!(import_note_files_at(&path, &data_key, &[]).is_err());
+        assert!(
+            import_note_files_at(&path, &data_key, &[dir.join("missing.md")]).is_err()
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn imported_notes_survive_password_reset() {
+        let dir = std::env::temp_dir().join(format!(
+            "crypticnote-test-import-reset-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let data_key = create_vault_in_dir(&dir, sample_request()).unwrap();
+        let path = dir.join(VAULT_FILE_NAME);
+
+        let import_path = dir.join("导入.md");
+        fs::write(&import_path, "# 导入后重置\n\n内容仍可读").unwrap();
+        let imported = import_note_files_at(&path, &data_key, &[import_path]).unwrap();
+
+        reset_vault_at(
+            &path,
+            ResetVaultRequest {
+                answers: vec![
+                    "morning hill".to_string(),
+                    "山海经".to_string(),
+                    "杭州".to_string(),
+                ],
+                master_password: "new-master-password".to_string(),
+                security_questions: new_questions(),
+            },
+        )
+        .unwrap();
+
+        let unlocked_key = unlock_vault_at(
+            &path,
+            UnlockVaultRequest {
+                master_password: "new-master-password".to_string(),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            read_note_at(&path, &unlocked_key, &imported[0].id).unwrap(),
+            "内容仍可读"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

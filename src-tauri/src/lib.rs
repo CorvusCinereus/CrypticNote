@@ -34,7 +34,9 @@ pub fn run() {
             vault::list_notes,
             vault::read_note,
             vault::save_note,
-            vault::delete_note
+            vault::delete_note,
+            vault::export_note,
+            vault::import_notes
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

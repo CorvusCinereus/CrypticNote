@@ -20,7 +20,7 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue';
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { ask } from '@tauri-apps/plugin-dialog';
+import { ask, open, save } from '@tauri-apps/plugin-dialog';
 
 const search = ref('')
 const notes = ref([])
@@ -29,6 +29,8 @@ const title = ref('')
 const content = ref('')
 const loading = ref(false)
 const saving = ref(false)
+const importing = ref(false)
+const exporting = ref(false)
 const error = ref('')
 const status = ref('')
 const title_input = ref(null)
@@ -119,7 +121,7 @@ async function delete_note(item) {
 }
 
 async function save_note() {
-  if (saving.value) return
+  if (saving.value) return false
 
   error.value = ''
   status.value = ''
@@ -127,7 +129,7 @@ async function save_note() {
   if (title.value.trim().length === 0) {
     error.value = '笔记标题不能为空'
     title_input.value?.focus()
-    return
+    return false
   }
 
   saving.value = true
@@ -143,10 +145,110 @@ async function save_note() {
     title.value = saved.title
     await refresh_notes()
     status.value = '已加密保存'
+    return true
+  } catch (err) {
+    error.value = errorMessage(err)
+    return false
+  } finally {
+    saving.value = false
+  }
+}
+
+async function import_notes() {
+  if (importing.value) return
+
+  error.value = ''
+  status.value = ''
+
+  if (!isTauri()) {
+    error.value = '导入功能仅在桌面应用中可用'
+    return
+  }
+
+  let selected = null
+  try {
+    selected = await open({
+      title: '导入笔记',
+      multiple: true,
+      directory: false,
+      filters: [
+        { name: 'Markdown 或文本笔记', extensions: ['md', 'markdown', 'txt'] },
+      ],
+    })
+  } catch (err) {
+    error.value = errorMessage(err)
+    return
+  }
+
+  if (!selected) return
+  const paths = Array.isArray(selected) ? selected : [selected]
+  if (paths.length === 0) return
+
+  importing.value = true
+  try {
+    const imported = await invoke('import_notes', { request: { paths } })
+    await refresh_notes()
+    const count = Array.isArray(imported) ? imported.length : 0
+    status.value = `已加密导入 ${count} 篇笔记`
   } catch (err) {
     error.value = errorMessage(err)
   } finally {
-    saving.value = false
+    importing.value = false
+  }
+}
+
+async function export_note() {
+  if (exporting.value || saving.value) return
+
+  error.value = ''
+  status.value = ''
+
+  if (!isTauri()) {
+    error.value = '导出功能仅在桌面应用中可用'
+    return
+  }
+
+  if (title.value.trim().length === 0) {
+    error.value = '笔记标题不能为空'
+    title_input.value?.focus()
+    return
+  }
+
+  const safe_name =
+    title.value
+      .trim()
+      .replace(/[\\/:*?"<>|]/g, '_')
+      .slice(0, 80) || '笔记'
+
+  let target = null
+  try {
+    target = await save({
+      title: '导出笔记',
+      defaultPath: `${safe_name}.md`,
+      filters: [{ name: 'Markdown 笔记', extensions: ['md'] }],
+    })
+  } catch (err) {
+    error.value = errorMessage(err)
+    return
+  }
+  if (!target) return
+
+  // 先保存当前编辑内容，再从加密笔记本中解密导出，确保导出的就是当前版本。
+  if (!(await save_note())) return
+
+  exporting.value = true
+  try {
+    await invoke('export_note', {
+      request: {
+        id: active_id.value,
+        path: target,
+      },
+    })
+    status.value = '已导出明文笔记，无需密码即可读取'
+  } catch (err) {
+    error.value = errorMessage(err)
+  } finally {
+    exporting.value = false
   }
 }
 
@@ -302,6 +404,14 @@ onMounted(refresh_notes)
       <button class="seal-button notes__new" type="button" @click="new_note">
         新建笔记
       </button>
+      <button
+        class="notes__secondary"
+        type="button"
+        :disabled="importing"
+        @click="import_notes"
+      >
+        {{ importing ? '导入中…' : '导入笔记' }}
+      </button>
 
       <ul class="notes__list">
         <li
@@ -364,14 +474,24 @@ onMounted(refresh_notes)
         <span class="notes__status" :class="message_class" role="status">
           {{ message }}
         </span>
-        <button
-          class="seal-button notes__save"
-          type="button"
-          :disabled="saving"
-          @click="save_note"
-        >
-          {{ saving ? '保存中…' : '保存' }}
-        </button>
+        <div class="notes__toolbar-actions">
+          <button
+            class="notes__secondary notes__export"
+            type="button"
+            :disabled="exporting || saving"
+            @click="export_note"
+          >
+            {{ exporting ? '导出中…' : '导出' }}
+          </button>
+          <button
+            class="seal-button notes__save"
+            type="button"
+            :disabled="saving"
+            @click="save_note"
+          >
+            {{ saving ? '保存中…' : '保存' }}
+          </button>
+        </div>
       </div>
 
       <div class="notes__editor">
@@ -459,6 +579,47 @@ onMounted(refresh_notes)
 
 .notes__new {
   width: 100%;
+}
+
+.notes__secondary {
+  width: 100%;
+  padding: 8px 20px;
+  font-family: inherit;
+  font-size: 14px;
+  letter-spacing: 0.16em;
+  text-indent: 0.16em;
+  color: var(--ink-soft);
+  background: rgba(255, 253, 246, 0.4);
+  border: 1px solid var(--rule-strong);
+  border-radius: 12px;
+  cursor: pointer;
+  transition:
+    color 0.16s ease,
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    transform 0.12s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .notes__secondary:hover {
+    color: var(--seal);
+    background: rgba(255, 253, 246, 0.72);
+    border-color: rgba(168, 52, 42, 0.45);
+  }
+}
+
+.notes__secondary:active {
+  transform: translateY(1px);
+}
+
+.notes__secondary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.notes__secondary:focus-visible {
+  outline: 2px solid var(--seal);
+  outline-offset: 2px;
 }
 
 .notes__list {
@@ -855,8 +1016,21 @@ onMounted(refresh_notes)
   outline-offset: 3px;
 }
 
+.notes__toolbar-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
 .notes__save {
   flex: none;
+}
+
+.notes__export {
+  width: auto;
+  padding: 9px 20px;
+  font-size: 15px;
 }
 
 @media (max-width: 1100px) {
@@ -933,7 +1107,8 @@ onMounted(refresh_notes)
     opacity: 0.8;
   }
 
-  .seal-button {
+  .seal-button,
+  .notes__secondary {
     min-height: 48px;
   }
 }
