@@ -16,6 +16,9 @@
 // along with CrypticNote.  If not, see <https://www.gnu.org/licenses/>.
 
 import { createApp } from "vue";
+import "@fontsource-variable/saira/standard.css";
+import "@fontsource-variable/noto-sans-sc/wght.css";
+import "./assets/endfield.css";
 import App from "./App.vue";
 
 createApp(App).mount("#app");

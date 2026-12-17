@@ -17,7 +17,20 @@
   You should have received a copy of the GNU General Public License
   along with CrypticNote.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<html lang="zh-CN">
+<!--
+  变体卡：标准（yellow / neutral / standard / contours / standard / full）
+  主视觉：登录页的 CRYPTIC / NOTE 字标与产品自身的三项加密事实
+  页面类型：登录为展示页，找回/新建为阅读页，笔记工作区为控制台
+-->
+<html
+  lang="zh-CN"
+  data-ef-accent="yellow"
+  data-ef-paper="neutral"
+  data-ef-cut="standard"
+  data-ef-ground="contours"
+  data-ef-density="standard"
+  data-ef-motion="full"
+>
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
@@ -25,26 +38,37 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <meta name="color-scheme" content="light" />
-    <meta name="theme-color" content="#f7f2e4" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#F4F4F2" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)" />
     <title>CrypticNote</title>
+    <script>
+      // 在样式生效前写入已保存的主题，避免打开时闪一下浅色
+      try {
+        const saved = localStorage.getItem('theme');
+        if (saved === 'light' || saved === 'dark') {
+          document.documentElement.dataset.theme = saved;
+        }
+      } catch {}
+    </script>
     <style>
       html,
-      body {
-        margin: 0;
+      body,
+      #app {
         height: 100%;
         height: 100dvh;
-        background: transparent;
-        overscroll-behavior: none;
       }
 
       body {
+        margin: 0;
+        overflow: hidden;
+        overscroll-behavior: none;
         -webkit-tap-highlight-color: transparent;
       }
     </style>
   </head>
 
-  <body>
+  <body class="ef ef-contours">
     <div id="app"></div>
     <script type="module" src="/src/main.js"></script>
   </body>

@@ -24,14 +24,11 @@ import { invoke } from '@tauri-apps/api/core';
 const passwd = ref('')
 const confirm_passwd = ref('')
 
-const safe_question1 = ref('')
-const safe_answer1 = ref('')
-
-const safe_question2 = ref('')
-const safe_answer2 = ref('')
-
-const safe_question3 = ref('')
-const safe_answer3 = ref('')
+const questions = ref([
+  { question: '', answer: '' },
+  { question: '', answer: '' },
+  { question: '', answer: '' },
+])
 
 const submitting = ref(false)
 const error = ref('')
@@ -61,14 +58,8 @@ function validate() {
   if (passwd.value.trim().length === 0) return '主密码不能为空'
   if (passwd.value !== confirm_passwd.value) return '两次输入的主密码不一致'
 
-  const questions = [
-    [safe_question1.value, safe_answer1.value],
-    [safe_question2.value, safe_answer2.value],
-    [safe_question3.value, safe_answer3.value],
-  ]
-
-  for (let i = 0; i < questions.length; i += 1) {
-    const [question, answer] = questions[i]
+  for (let i = 0; i < questions.value.length; i += 1) {
+    const { question = '', answer = '' } = questions.value[i] ?? {}
     if (!question.trim()) return `第 ${i + 1} 个安全问题不能为空`
     if (!answer.trim()) return `第 ${i + 1} 个安全问题的答案不能为空`
     if (question.trim().length > 200) return `第 ${i + 1} 个安全问题不能超过 200 个字符`
@@ -99,11 +90,10 @@ async function create() {
   submitting.value = true
 
   try {
-    const securityQuestions = [
-      { question: safe_question1.value, answer: safe_answer1.value },
-      { question: safe_question2.value, answer: safe_answer2.value },
-      { question: safe_question3.value, answer: safe_answer3.value },
-    ]
+    const securityQuestions = questions.value.map(({ question, answer }) => ({
+      question,
+      answer,
+    }))
 
     if (is_reset.value) {
       await invoke('reset_vault', {
@@ -124,12 +114,11 @@ async function create() {
 
     passwd.value = ''
     confirm_passwd.value = ''
-    safe_question1.value = ''
-    safe_answer1.value = ''
-    safe_question2.value = ''
-    safe_answer2.value = ''
-    safe_question3.value = ''
-    safe_answer3.value = ''
+    questions.value = [
+      { question: '', answer: '' },
+      { question: '', answer: '' },
+      { question: '', answer: '' },
+    ]
 
     success.value = is_reset.value
       ? '主密码已重置，请妥善保管新的主密码'
@@ -144,107 +133,118 @@ async function create() {
 </script>
 
 <template>
-  <form class="letter" novalidate @submit.prevent="create">
-    <span class="letter__seal" aria-hidden="true">密</span>
-
-    <header class="letter__head">
-      <h1 class="letter__title">{{ is_reset ? '重设主密码' : '创建你的加密笔记本' }}</h1>
-      <p class="letter__lead">
-        {{ is_reset ? '身份已验证，设置新的主密码与安全问题' : '设置主密码与恢复方式，之后无法跳过此步骤' }}
+  <form class="vault ef-panel" novalidate @submit.prevent="create">
+    <header class="vault__head">
+      <p class="ef-eyebrow slash">{{ is_reset ? 'Reset Vault' : 'New Vault' }}</p>
+      <h1 class="vault__title">{{ is_reset ? '重设主密码' : '创建你的加密笔记本' }}</h1>
+      <div class="ef-tri vault__tri" aria-hidden="true"><i></i><i></i><i></i></div>
+      <p class="vault__lead">
+        {{ is_reset ? '身份已验证，设置新的主密码与安全问题。' : '设置主密码与恢复方式，之后无法跳过此步骤。' }}
       </p>
     </header>
 
-    <section class="letter__section">
-      <h2 class="letter__heading">主密码</h2>
-
-      <div class="field">
-        <label class="field__label" for="passwd">主密码</label>
-        <input
-          id="passwd"
-          class="field__input"
-          type="password"
-          autocomplete="new-password"
-          placeholder="输入主密码"
-          v-model="passwd"
-        >
-      </div>
-
-      <div class="field">
-        <label class="field__label" for="confirm-passwd">确认主密码</label>
-        <input
-          id="confirm-passwd"
-          class="field__input"
-          :class="{ 'field__input--error': mismatch }"
-          type="password"
-          autocomplete="new-password"
-          placeholder="再次输入主密码"
-          v-model="confirm_passwd"
-        >
-        <span v-if="mismatch" class="field__hint">两次输入的主密码不一致</span>
-      </div>
-    </section>
-
-    <section class="letter__section">
-      <h2 class="letter__heading">
-        安全问题
-        <span class="letter__note">用于找回密码</span>
+    <section class="vault__section" aria-labelledby="new-password">
+      <h2 id="new-password" class="ef-pair vault__heading">
+        <span class="ef-eyebrow">Master Password</span>
+        <span>主密码</span>
       </h2>
 
-      <fieldset class="qa">
-        <legend class="qa__legend">问题一</legend>
-        <div class="qa__fields">
-          <div class="field">
-            <label class="field__label" for="question-1">问题</label>
-            <input id="question-1" class="field__input" type="text" placeholder="问题" v-model="safe_question1">
-          </div>
-          <div class="field">
-            <label class="field__label" for="answer-1">答案</label>
-            <input id="answer-1" class="field__input" type="text" autocomplete="off" placeholder="答案" v-model="safe_answer1">
-          </div>
+      <div class="vault__grid">
+        <div class="field">
+          <label class="field__label" for="passwd">主密码</label>
+          <input
+            id="passwd"
+            class="field__input"
+            type="password"
+            autocomplete="new-password"
+            placeholder="输入主密码"
+            v-model="passwd"
+          >
         </div>
-      </fieldset>
 
-      <fieldset class="qa">
-        <legend class="qa__legend">问题二</legend>
-        <div class="qa__fields">
-          <div class="field">
-            <label class="field__label" for="question-2">问题</label>
-            <input id="question-2" class="field__input" type="text" placeholder="问题" v-model="safe_question2">
-          </div>
-          <div class="field">
-            <label class="field__label" for="answer-2">答案</label>
-            <input id="answer-2" class="field__input" type="text" autocomplete="off" placeholder="答案" v-model="safe_answer2">
-          </div>
+        <div class="field">
+          <label class="field__label" for="confirm-passwd">确认主密码</label>
+          <input
+            id="confirm-passwd"
+            class="field__input"
+            :class="{ 'field__input--error': mismatch }"
+            type="password"
+            autocomplete="new-password"
+            placeholder="再次输入主密码"
+            v-model="confirm_passwd"
+          >
+          <span v-if="mismatch" class="ef-state is-alert vault__hint">
+            两次输入的主密码不一致
+          </span>
         </div>
-      </fieldset>
+      </div>
+    </section>
 
-      <fieldset class="qa">
-        <legend class="qa__legend">问题三</legend>
-        <div class="qa__fields">
+    <section class="vault__section" aria-labelledby="new-questions">
+      <h2 id="new-questions" class="ef-pair vault__heading">
+        <span class="ef-eyebrow">Security Questions</span>
+        <span>安全问题</span>
+      </h2>
+      <p class="ef-field vault__note">用于找回密码</p>
+
+      <fieldset
+        v-for="(item, index) in questions"
+        :key="index"
+        class="qa"
+      >
+        <legend class="ef-eyebrow slash qa__legend">Question 0{{ index + 1 }}</legend>
+        <div class="vault__grid qa__grid">
           <div class="field">
-            <label class="field__label" for="question-3">问题</label>
-            <input id="question-3" class="field__input" type="text" placeholder="问题" v-model="safe_question3">
+            <label class="field__label" :for="`question-${index + 1}`">问题</label>
+            <input
+              :id="`question-${index + 1}`"
+              class="field__input"
+              type="text"
+              maxlength="200"
+              placeholder="问题"
+              v-model="item.question"
+            >
           </div>
           <div class="field">
-            <label class="field__label" for="answer-3">答案</label>
-            <input id="answer-3" class="field__input" type="text" autocomplete="off" placeholder="答案" v-model="safe_answer3">
+            <label class="field__label" :for="`answer-${index + 1}`">答案</label>
+            <input
+              :id="`answer-${index + 1}`"
+              class="field__input"
+              type="text"
+              maxlength="200"
+              autocomplete="off"
+              placeholder="答案"
+              v-model="item.answer"
+            >
           </div>
         </div>
       </fieldset>
     </section>
 
-    <p v-if="error" class="letter__message letter__message--error" role="alert">
+    <p v-if="error" class="ef-notice ef-in-wipe vault__message" role="alert" data-flag="注意">
       {{ error }}
     </p>
-    <p v-else-if="success" class="letter__message letter__message--success" role="status">
-      {{ success }}
+    <p v-else-if="success" class="vault__done" role="status">
+      <span class="ef-state">{{ is_reset ? '已重置' : '已创建' }}</span>
+      <span>{{ success }}</span>
     </p>
 
-    <div class="letter__actions">
-      <button v-if="!finished" class="seal-button" type="submit" :disabled="submitting">
+    <div class="vault__actions">
+      <button
+        v-if="!finished"
+        class="ef-btn go vault__submit"
+        type="submit"
+        :disabled="submitting"
+        :aria-busy="submitting ? 'true' : 'false'"
+      >
         {{ submit_label }}
       </button>
-      <button v-else class="seal-button" type="button" @click="emit('finished')">
+      <button
+        v-else
+        class="ef-btn go vault__submit"
+        type="button"
+        @click="emit('finished')"
+      >
         开始使用
       </button>
     </div>
@@ -252,293 +252,126 @@ async function create() {
 </template>
 
 <style scoped>
-.letter {
-  position: relative;
+.vault {
   width: 100%;
-  max-width: 640px;
-  min-width: 0;
-  padding: 8px 4px 24px;
-  color: var(--ink);
-  animation: letter-in 0.5s ease both;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: clamp(1.25rem, 3.5vw, 2.25rem);
+  color: var(--ef-ink);
 }
 
-@keyframes letter-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-
-  to {
-    opacity: 1;
-    transform: none;
-  }
+.vault__title {
+  margin: 0.35rem 0 0;
+  font-family: var(--ef-font-ui);
+  font-size: clamp(1.75rem, 4vw, 2.5rem);
+  font-weight: 800;
+  line-height: 1.22;
+  letter-spacing: 0;
 }
 
-/* 朱砂闲章 */
-.letter__seal {
-  position: absolute;
-  top: -14px;
-  right: 6px;
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  font-family: "KaiTi", "STKaiti", "Songti SC", serif;
-  font-size: 24px;
-  line-height: 1;
-  color: var(--seal);
-  border: 2px solid var(--seal);
-  border-radius: 10px;
-  box-shadow: inset 0 0 0 2px rgba(168, 52, 42, 0.25);
-  opacity: 0.8;
-  transform: rotate(-6deg);
-  pointer-events: none;
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-touch-callout: none;
+.vault__tri {
+  margin: 0.9rem 0;
 }
 
-.letter__head {
-  margin-bottom: 26px;
-}
-
-.letter__title {
+.vault__lead {
+  max-width: var(--ef-measure);
   margin: 0;
-  font-size: 30px;
-  font-weight: 600;
-  letter-spacing: 0.16em;
-  line-height: 1.5;
+  font-family: var(--ef-font-text);
+  font-size: var(--ef-t-ui);
+  line-height: 1.75;
+  color: var(--ef-ink-2);
 }
 
-/* 一笔墨痕 */
-.letter__head::after {
-  content: "";
-  display: block;
-  width: 148px;
-  height: 3px;
-  margin-top: 14px;
-  border-radius: 2px;
-  background: linear-gradient(
-    90deg,
-    rgba(42, 41, 36, 0.85),
-    rgba(42, 41, 36, 0.18) 82%,
-    transparent
-  );
+.vault__section {
+  margin-top: 1.9rem;
 }
 
-.letter__lead {
-  margin: 6px 0 0;
-  font-size: 14px;
-  letter-spacing: 0.04em;
-  color: var(--ink-soft);
-}
-
-.letter__section {
-  margin-bottom: 22px;
-}
-
-.letter__heading {
+.vault__heading {
+  margin: 0;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  margin: 26px 0 6px;
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  color: var(--ink);
 }
 
-.letter__heading::before {
-  content: "";
-  width: 6px;
-  height: 18px;
-  border-radius: 3px;
-  background: var(--seal);
-  opacity: 0.85;
+.vault__heading > :last-child {
+  font-size: 1.125rem;
 }
 
-.letter__note {
-  font-size: 12.5px;
-  font-weight: 400;
-  letter-spacing: 0.06em;
-  color: var(--ink-faint);
+.vault__note {
+  margin: 0.35rem 0 0;
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 0 2px;
+.vault__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem 1.1rem;
+  align-items: start;
+  margin-top: 0.9rem;
 }
 
-.field__label {
-  font-size: 12.5px;
-  letter-spacing: 0.18em;
-  color: var(--ink-soft);
-}
-
-.field__input {
-  width: 100%;
-  padding: 7px 12px;
-  font-family: inherit;
-  font-size: 16px;
-  line-height: 1.6;
-  color: var(--ink);
-  background: rgba(255, 253, 246, 0.55);
-  border: 1px solid var(--rule-strong);
-  border-radius: 10px;
-  outline: none;
-  -webkit-appearance: none;
-  appearance: none;
-  transition:
-    border-color 0.18s ease,
-    background-color 0.18s ease,
-    box-shadow 0.18s ease;
-}
-
-.field__input::placeholder {
-  color: var(--ink-faint);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .field__input:hover {
-    border-color: rgba(42, 41, 36, 0.42);
-  }
-}
-
-.field__input:focus {
-  background: rgba(255, 253, 246, 0.85);
-  border-color: var(--seal);
-  box-shadow: 0 0 0 3px rgba(168, 52, 42, 0.12);
-}
-
-.field__input--error,
-.field__input--error:focus {
-  border-color: var(--seal-deep);
-  box-shadow: 0 0 0 3px rgba(168, 52, 42, 0.16);
-}
-
-.field__input:-webkit-autofill {
-  -webkit-text-fill-color: var(--ink);
-  -webkit-box-shadow: 0 0 0 1000px var(--paper) inset;
-}
-
-.field__hint {
-  font-size: 12.5px;
-  letter-spacing: 0.06em;
-  color: var(--seal);
+.vault__hint {
+  align-self: flex-start;
+  margin-top: 0.15rem;
 }
 
 .qa {
   min-width: 0;
-  margin: 6px 0 14px;
-  padding: 0;
+  margin: 1.15rem 0 0;
+  padding: 1rem 0 0;
   border: 0;
+  border-top: 1px solid var(--ef-rule);
 }
 
 .qa__legend {
   padding: 0;
-  font-size: 13px;
-  letter-spacing: 0.22em;
-  color: var(--seal);
+  margin-bottom: 0.15rem;
+  color: var(--ef-ink-2);
 }
 
-.qa__fields {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0 28px;
+.qa__grid {
+  margin-top: 0.55rem;
 }
 
-.letter__message {
-  margin: 0 0 10px;
-  font-size: 13.5px;
-  letter-spacing: 0.04em;
+.vault__message {
+  margin-top: 1.35rem;
+  font-size: 0.875rem;
+  line-height: 1.6;
 }
 
-.letter__message--error {
-  color: var(--seal);
+.vault__done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 0.65rem;
+  margin: 1.35rem 0 0;
+  font-size: var(--ef-t-ui);
+  line-height: 1.6;
+  color: var(--ef-ink-2);
 }
 
-.letter__message--success {
-  color: #476a4d;
-}
-
-.letter__actions {
+.vault__actions {
   display: flex;
   justify-content: flex-end;
-  margin-top: 12px;
+  margin-top: 1.35rem;
 }
 
-/* 印章式按钮 */
-.seal-button {
-  padding: 10px 30px;
-  font-family: inherit;
-  font-size: 16px;
-  letter-spacing: 0.24em;
-  text-indent: 0.24em;
-  color: #fbf6ea;
-  background: linear-gradient(160deg, #b53a2f, var(--seal-deep));
-  border: 1px solid #7d241d;
-  border-radius: 12px;
-  box-shadow:
-    inset 0 0 0 3px rgba(251, 246, 234, 0.32),
-    0 2px 6px rgba(90, 30, 24, 0.22);
-  cursor: pointer;
-  transition:
-    transform 0.12s ease,
-    filter 0.18s ease,
-    box-shadow 0.18s ease;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .seal-button:hover {
-    filter: brightness(1.06);
-    box-shadow:
-      inset 0 0 0 3px rgba(251, 246, 234, 0.4),
-      0 3px 10px rgba(90, 30, 24, 0.28);
-  }
-}
-
-.seal-button:active {
-  transform: translateY(1px);
-  filter: brightness(0.96);
-}
-
-.seal-button:disabled {
-  opacity: 0.65;
-  cursor: not-allowed;
-}
-
-.seal-button:focus-visible {
-  outline: 2px solid var(--seal);
-  outline-offset: 3px;
+.vault__submit {
+  justify-content: center;
+  min-width: 12rem;
+  min-height: 44px;
 }
 
 @media (max-width: 640px) {
-  .letter__seal {
-    display: none;
+  .vault__grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .letter__title {
-    font-size: 24px;
-  }
-}
-
-@media (max-width: 560px) {
-  .qa__fields {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 560px), (pointer: coarse) {
-  .letter__actions .seal-button {
+  .vault__actions .vault__submit {
     width: 100%;
+    min-width: 0;
   }
 }
 
 @media (pointer: coarse) {
-  .seal-button {
+  .vault__submit {
     min-height: 48px;
   }
 }
